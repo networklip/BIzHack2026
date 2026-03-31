@@ -108,29 +108,61 @@ function Stat({ label, value, unit, color='#00d4ff', live=false }) {
   const prev = useRef(value)
   const [flash, setFlash] = useState(false)
   useEffect(() => {
-    if (live && prev.current !== value) { setFlash(true); setTimeout(()=>setFlash(false),600) }
+    if (live && prev.current !== value) { setFlash(true); setTimeout(()=>setFlash(false),700) }
     prev.current = value
   }, [value, live])
   return (
-    <div style={{background:'rgba(255,255,255,0.07)',border:`1px solid ${flash?color:'rgba(0,212,255,0.2)'}`,borderRadius:8,padding:'14px',textAlign:'center',transition:'all 600ms cubic-bezier(0.34,1.56,0.64,1)',boxShadow:flash?`0 0 12px ${color}44`:'none'}}>
-      <div style={{fontSize:9,fontWeight:600,letterSpacing:'1.5px',textTransform:'uppercase',color:'rgba(224,244,255,0.4)',marginBottom:6}}>{label}</div>
-      <div style={{fontFamily:'Orbitron,monospace',fontSize:22,fontWeight:700,color,textShadow:`0 0 12px ${color}66`,transition:'color 0.3s'}}>{value}</div>
-      {unit&&<div style={{fontSize:11,color:'rgba(224,244,255,0.5)',marginTop:2}}>{unit}</div>}
+    <div style={{
+      background: flash
+        ? `linear-gradient(135deg, ${color}18, ${color}08)`
+        : 'linear-gradient(135deg, rgba(0,30,60,0.55), rgba(0,15,35,0.45))',
+      border: `1px solid ${flash ? color : 'rgba(0,180,255,0.18)'}`,
+      borderRadius: 12,
+      padding: '16px 14px',
+      textAlign: 'center',
+      transition: 'all 700ms cubic-bezier(0.34,1.56,0.64,1)',
+      boxShadow: flash ? `0 0 22px ${color}44, inset 0 0 14px ${color}12` : '0 2px 16px rgba(0,0,0,0.35)',
+      backdropFilter: 'blur(10px)',
+      position: 'relative',
+      overflow: 'hidden',
+    }}>
+      {/* Top edge glow line */}
+      <div style={{position:'absolute',top:0,left:'15%',right:'15%',height:'1px',background:`linear-gradient(90deg,transparent,${color}66,transparent)`,opacity: flash?1:0.4}}/>
+      <div style={{fontSize:8,fontWeight:700,letterSpacing:'2px',textTransform:'uppercase',color:'rgba(160,210,255,0.45)',marginBottom:8,fontFamily:'Space Mono,monospace'}}>{label}</div>
+      <div style={{fontFamily:'Orbitron,monospace',fontSize:22,fontWeight:900,color,textShadow:`0 0 18px ${color}88`,transition:'color 0.3s',lineHeight:1}}>{value}</div>
+      {unit && <div style={{fontSize:10,color:'rgba(140,190,255,0.4)',marginTop:5,letterSpacing:'0.5px'}}>{unit}</div>}
     </div>
   )
 }
 
 function ST({ children }) {
   return (
-    <div style={{fontFamily:'Orbitron,monospace',fontSize:11,fontWeight:700,letterSpacing:'2px',color:'#00ffcc',textTransform:'uppercase',marginBottom:12,display:'flex',alignItems:'center',gap:8}}>
-      <span style={{width:3,height:14,background:'#00ffcc',borderRadius:2,boxShadow:'0 0 6px #00ffcc',display:'inline-block'}}/>
+    <div style={{fontFamily:'Orbitron,monospace',fontSize:11,fontWeight:900,letterSpacing:'2.5px',color:'#00d4ff',textTransform:'uppercase',marginBottom:14,display:'flex',alignItems:'center',gap:10}}>
+      <span style={{
+        width:2,height:16,
+        background:'linear-gradient(180deg,#00d4ff,#0055ff)',
+        borderRadius:2,
+        boxShadow:'0 0 10px #00d4ff88',
+        display:'inline-block',
+        flexShrink:0,
+      }}/>
       {children}
+      <span style={{flex:1,height:'1px',background:'linear-gradient(90deg,rgba(0,212,255,0.25),transparent)',marginLeft:4}}/>
     </div>
   )
 }
 
 function Panel({ children, style={} }) {
-  return <div style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(0,212,255,0.2)',borderRadius:8,backdropFilter:'blur(8px)',...style}}>{children}</div>
+  return (
+    <div style={{
+      background:'linear-gradient(135deg,rgba(0,25,55,0.6),rgba(0,10,30,0.5))',
+      border:'1px solid rgba(0,180,255,0.18)',
+      borderRadius:12,
+      backdropFilter:'blur(12px)',
+      boxShadow:'0 4px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(0,200,255,0.08)',
+      ...style,
+    }}>{children}</div>
+  )
 }
 
 
@@ -156,77 +188,127 @@ const AmbientParticles = memo(function AmbientParticles({ speed=1 }) {
   return <canvas ref={ref} style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:1,width:'100%',height:'100%'}}/>
 })
 
-// ─── Electron Orbitals (Hero) ─────────────────────────────────────────────────
+// ─── Floating Electrons (Hero) — vivid blue particle storm ────────────────────
 const ElectronOrbitals = memo(function ElectronOrbitals() {
   const ref = useRef()
   useEffect(() => {
     const c = ref.current; if (!c) return
     const ctx = c.getContext('2d'); if (!ctx) return
 
-    // 3 electrons, one per orbital ring (radii match the 180/260/340 rings ÷ 2)
-    const electrons = [
-      { orbit: 90,  angle: 0,    speed: 0.028,  color: '#00d4ff', trailColor: 'rgba(0,212,255,', size: 3.5 },
-      { orbit: 130, angle: 2.09, speed: -0.019, color: '#00ffcc', trailColor: 'rgba(0,255,204,', size: 3   },
-      { orbit: 170, angle: 4.19, speed: 0.013,  color: '#ffaa00', trailColor: 'rgba(255,170,0,',  size: 2.5 },
+    let W = 0, H = 0, cx = 0, cy = 0
+
+    // 80 freely floating electrons across the whole hero — pixel-space coords
+    const FLOAT_COUNT = 80
+    let floaters = []
+
+    const initFloaters = (w, h) => {
+      floaters = Array.from({ length: FLOAT_COUNT }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.7,   // pixel/frame — actually moves!
+        vy: (Math.random() - 0.5) * 0.5,
+        r: Math.random() * 3.5 + 1.2,       // bigger: 1.2–4.7px
+        baseAlpha: Math.random() * 0.6 + 0.35, // much brighter: 0.35–0.95
+        pulseOffset: Math.random() * Math.PI * 2,
+        pulseSpeed: 0.02 + Math.random() * 0.04,
+        hue: 195 + Math.floor(Math.random() * 35), // 195–230 (cyan→electric blue)
+        glowRadius: Math.random() * 18 + 8,   // px
+        hasHalo: Math.random() > 0.55,         // ~45% get a visible halo
+      }))
+    }
+
+    // 4 large orbital electrons on visible rings
+    const orbitals = [
+      { orbit: 90,  angle: 0,    speed: 0.032,  r: 5, color: '#00d4ff', rgb:'0,212,255', glow: 18 },
+      { orbit: 130, angle: 2.09, speed: -0.022, r: 4, color: '#1a8fff', rgb:'26,143,255', glow: 15 },
+      { orbit: 170, angle: 4.19, speed: 0.016,  r: 3.5, color: '#0055ff', rgb:'0,85,255', glow: 14 },
     ]
+    const TRAIL = 30
+    const trails = orbitals.map(() => [])
 
-    // Each electron keeps a trail history
-    const TRAIL_LEN = 22
-    const trails = electrons.map(() => [])
-
-    let frame
+    let frame, t = 0
     const draw = () => {
       const parent = c.parentElement
-      if (!parent) return
-      const W = parent.clientWidth || 500
-      const H = parent.clientHeight || 380
-      if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
+      if (!parent) { frame = requestAnimationFrame(draw); return }
+      const nW = parent.clientWidth || 900
+      const nH = parent.clientHeight || 440
+      if (nW !== W || nH !== H) {
+        W = nW; H = nH; c.width = W; c.height = H
+        cx = W / 2; cy = H / 2
+        initFloaters(W, H)
+      }
       ctx.clearRect(0, 0, W, H)
+      t += 0.018
 
-      const cx = W / 2
-      const cy = H / 2
+      // ── Floating electrons ──────────────────────────────────────────
+      floaters.forEach(e => {
+        e.x += e.vx
+        e.y += e.vy
+        // Wrap with soft margin
+        if (e.x < -20)  e.x = W + 20
+        if (e.x > W+20) e.x = -20
+        if (e.y < -20)  e.y = H + 20
+        if (e.y > H+20) e.y = -20
 
-      electrons.forEach((e, ei) => {
+        const pulse = Math.sin(t * e.pulseSpeed * 60 + e.pulseOffset) * 0.5 + 0.5
+        const alpha = e.baseAlpha * (0.6 + pulse * 0.4)
+        const r = e.r * (0.88 + pulse * 0.22)
+
+        // Outer halo (soft glow cloud)
+        if (e.hasHalo) {
+          const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.glowRadius)
+          g.addColorStop(0, `hsla(${e.hue},100%,70%,${(alpha * 0.45).toFixed(3)})`)
+          g.addColorStop(0.5, `hsla(${e.hue},100%,60%,${(alpha * 0.12).toFixed(3)})`)
+          g.addColorStop(1, `hsla(${e.hue},100%,60%,0)`)
+          ctx.beginPath(); ctx.arc(e.x, e.y, e.glowRadius, 0, Math.PI * 2)
+          ctx.fillStyle = g; ctx.fill()
+        }
+
+        // Core dot with shadow glow
+        ctx.save()
+        ctx.shadowColor = `hsl(${e.hue},100%,65%)`
+        ctx.shadowBlur = r * 4
+        ctx.beginPath(); ctx.arc(e.x, e.y, r, 0, Math.PI * 2)
+        ctx.fillStyle = `hsla(${e.hue},100%,80%,${alpha.toFixed(3)})`
+        ctx.fill()
+        ctx.restore()
+      })
+
+      // ── Orbital electrons ───────────────────────────────────────────
+      orbitals.forEach((e, ei) => {
         e.angle += e.speed
-
-        // Slight ellipse tilt per orbit
-        const tilt = ei === 0 ? 0.18 : ei === 1 ? -0.14 : 0.22
+        const tilt = [0.15, -0.12, 0.20][ei]
         const x = cx + Math.cos(e.angle) * e.orbit
         const y = cy + Math.sin(e.angle) * e.orbit * (1 - Math.abs(tilt))
 
-        // Store trail
         trails[ei].push({ x, y })
-        if (trails[ei].length > TRAIL_LEN) trails[ei].shift()
+        if (trails[ei].length > TRAIL) trails[ei].shift()
 
-        // Draw trail — fade from transparent to brighter
+        // Trail fade
         trails[ei].forEach((pt, ti) => {
-          const progress = ti / TRAIL_LEN
-          const alpha = progress * progress * 0.55
-          const radius = e.size * progress * 0.7
+          const p = ti / TRAIL
           ctx.beginPath()
-          ctx.arc(pt.x, pt.y, Math.max(0.5, radius), 0, Math.PI * 2)
-          ctx.fillStyle = `${e.trailColor}${alpha.toFixed(3)})`
+          ctx.arc(pt.x, pt.y, Math.max(0.4, e.r * p * 0.65), 0, Math.PI * 2)
+          ctx.fillStyle = `rgba(${e.rgb},${(p*p*0.7).toFixed(3)})`
           ctx.fill()
         })
 
         // Outer glow
-        const glow = ctx.createRadialGradient(x, y, 0, x, y, e.size * 4)
-        glow.addColorStop(0, `${e.trailColor}0.45)`)
-        glow.addColorStop(0.4, `${e.trailColor}0.15)`)
-        glow.addColorStop(1, `${e.trailColor}0)`)
-        ctx.beginPath()
-        ctx.arc(x, y, e.size * 4, 0, Math.PI * 2)
-        ctx.fillStyle = glow
-        ctx.fill()
-
-        // Core electron dot
-        ctx.beginPath()
-        ctx.arc(x, y, e.size, 0, Math.PI * 2)
-        ctx.fillStyle = '#ffffff'
+        ctx.save()
         ctx.shadowColor = e.color
-        ctx.shadowBlur = 8
+        ctx.shadowBlur = e.glow
+        // Halo ring
+        const grd = ctx.createRadialGradient(x, y, 0, x, y, e.r * 5)
+        grd.addColorStop(0, e.color + 'cc')
+        grd.addColorStop(0.4, e.color + '44')
+        grd.addColorStop(1, e.color + '00')
+        ctx.beginPath(); ctx.arc(x, y, e.r * 5, 0, Math.PI * 2)
+        ctx.fillStyle = grd; ctx.fill()
+        // Core white hot dot
+        ctx.beginPath(); ctx.arc(x, y, e.r, 0, Math.PI * 2)
+        ctx.fillStyle = '#ffffff'
         ctx.fill()
-        ctx.shadowBlur = 0
+        ctx.restore()
       })
 
       frame = requestAnimationFrame(draw)
@@ -254,39 +336,81 @@ function PageHero() {
   const anomalyRate = `${Math.max(1, Math.round((activeAlerts / Math.max(householdCount, 1)) * 100))}%`
   return (
     <div style={{padding:20}}>
-      <div style={{minHeight:380,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',position:'relative',overflow:'hidden'}}>
+      <div style={{minHeight:430,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',position:'relative',overflow:'hidden',borderRadius:16,background:'radial-gradient(ellipse at center, rgba(0,30,80,0.45) 0%, rgba(1,7,18,0) 70%)'}}>
         {/* Orbital rings */}
         {[180,260,340].map((r,i)=>(
-          <div key={i} style={{position:'absolute',width:r,height:r,borderRadius:'50%',border:`1px solid rgba(0,212,255,${0.07-i*0.01})`,animation:`spin ${18+i*7}s linear infinite`,animationDirection:i%2?'reverse':'normal'}}/>
+          <div key={i} style={{
+            position:'absolute',width:r,height:r,borderRadius:'50%',
+            border:`1px solid rgba(0,${170-i*30},255,${0.13-i*0.02})`,
+            boxShadow:`0 0 ${10+i*5}px rgba(0,${170-i*30},255,0.04) inset`,
+            animation:`spin ${18+i*7}s linear infinite`,
+            animationDirection:i%2?'reverse':'normal'
+          }}/>
         ))}
-        {/* Floating electrons on the orbital rings */}
+        <div style={{position:'absolute',width:420,height:420,borderRadius:'50%',border:'1px dashed rgba(0,80,200,0.06)',animation:'spin 60s linear infinite'}}/>
+
+        {/* Floating electrons — fills entire hero area */}
         <ElectronOrbitals />
+
         <div style={{position:'relative',zIndex:2}}>
-          <div style={{fontSize:9,letterSpacing:3,color:'#00ffcc',marginBottom:12,fontWeight:600}}>SMART ELECTRICITY ANALYTICS · HYDERABAD</div>
-          <div style={{fontFamily:'Orbitron,monospace',fontSize:38,fontWeight:900,letterSpacing:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>
-          <div style={{fontSize:13,color:'rgba(224,244,255,0.55)',letterSpacing:2,marginBottom:36}}>See the energy your meters never showed you</div>
-          <div style={{display:'flex',gap:32,justifyContent:'center',flexWrap:'wrap',marginBottom:32}}>
-            {[[String(householdCount),'Households','#00d4ff'],[hourlyReadings.toLocaleString('en-IN'),'Hourly Readings','#00ffcc'],[anomalyRate,'Anomaly Rate','#ffaa00'],['5','AI/ML Models','#00ff88']].map(([n,l,c])=>(
-              <div key={l}><div style={{fontFamily:'Orbitron,monospace',fontSize:26,fontWeight:700,color:c,textShadow:`0 0 12px ${c}66`}}>{n}</div><div style={{fontSize:9,letterSpacing:1.5,color:'rgba(224,244,255,0.45)'}}>{l}</div></div>
+          <div style={{
+            fontSize:9,letterSpacing:4,color:'#00aaff',marginBottom:14,fontWeight:700,
+            fontFamily:'Space Mono,monospace',
+            textShadow:'0 0 20px rgba(0,170,255,0.5)',
+          }}>⚡ SMART ELECTRICITY ANALYTICS · HYDERABAD</div>
+
+          <div style={{
+            fontFamily:'Orbitron,monospace',fontSize:44,fontWeight:900,letterSpacing:8,
+            background:'linear-gradient(90deg, #c0e8ff 0%, #00d4ff 30%, #66eeff 50%, #00d4ff 70%, #c0e8ff 100%)',
+            backgroundSize:'200% auto',
+            WebkitBackgroundClip:'text',
+            WebkitTextFillColor:'transparent',
+            backgroundClip:'text',
+            animation:'heroTitleShimmer 4s linear infinite',
+            marginBottom:10,
+            filter:'drop-shadow(0 0 20px rgba(0,180,255,0.35))',
+          }}>GRIDPULSE</div>
+
+          <div style={{fontSize:13,color:'rgba(160,210,255,0.5)',letterSpacing:2.5,marginBottom:40,fontFamily:'Space Mono,monospace'}}>
+            See the energy your meters never showed you
+          </div>
+
+          <div style={{display:'flex',gap:30,justifyContent:'center',flexWrap:'wrap',marginBottom:38}}>
+            {[[String(householdCount),'Households','#00d4ff'],[hourlyReadings.toLocaleString('en-IN'),'Hourly Readings','#0099ff'],[anomalyRate,'Anomaly Rate','#0077ff'],['5','AI/ML Models','#00bbff']].map(([n,l,c])=>(
+              <div key={l} style={{
+                background:`radial-gradient(circle at center, ${c}0c 0%, transparent 70%)`,
+                padding:'10px 18px',borderRadius:10,
+                border:`1px solid ${c}25`,
+              }}>
+                <div style={{fontFamily:'Orbitron,monospace',fontSize:28,fontWeight:700,color:c,textShadow:`0 0 18px ${c}77`}}>{n}</div>
+                <div style={{fontSize:9,letterSpacing:2,color:'rgba(150,200,255,0.5)',marginTop:4}}>{l}</div>
+              </div>
             ))}
           </div>
-          <div style={{display:'flex',gap:12,justifyContent:'center'}}>
-            {[['⚡ LAUNCH DASHBOARD','city','#00d4ff'],['VIEW ANALYTICS','analytics','#00ffcc']].map(([t,p,c])=>(
-              <button key={p} onClick={()=>setPage(p)} style={{background:`linear-gradient(135deg,${c}22,${c}0d)`,border:`1px solid ${c}`,color:c,fontFamily:'Orbitron,monospace',fontSize:10,fontWeight:700,letterSpacing:2,padding:'11px 28px',borderRadius:4,cursor:'pointer',transition:'all 0.3s',textTransform:'uppercase'}}
-                onMouseEnter={e=>{e.currentTarget.style.boxShadow=`0 0 20px ${c}44`;e.currentTarget.style.transform='translateY(-2px)'}}
+
+          <div style={{display:'flex',gap:14,justifyContent:'center'}}>
+            {[['⚡ LAUNCH DASHBOARD','city','#00d4ff'],['VIEW ANALYTICS','analytics','#0088ff']].map(([t,p,c])=>(
+              <button key={p} onClick={()=>setPage(p)} style={{
+                background:`linear-gradient(135deg,${c}20,${c}08)`,
+                border:`1px solid ${c}`,color:c,
+                fontFamily:'Orbitron,monospace',fontSize:10,fontWeight:700,letterSpacing:2,
+                padding:'13px 32px',borderRadius:6,cursor:'pointer',
+                transition:'all 0.3s',textTransform:'uppercase',
+              }}
+                onMouseEnter={e=>{e.currentTarget.style.boxShadow=`0 0 28px ${c}55, inset 0 0 12px ${c}15`;e.currentTarget.style.transform='translateY(-3px) scale(1.03)'}}
                 onMouseLeave={e=>{e.currentTarget.style.boxShadow='none';e.currentTarget.style.transform='none'}}
               >{t}</button>
             ))}
           </div>
         </div>
       </div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginTop:8}}>
+
+      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10,marginTop:14}}>
         <Stat label="Total Consumption" value={`${safeKpis.total_kwh}`} unit="kWh today" live />
         <Stat label="Grid Stress" value={`${Math.round(safeKpis.grid_stress)}%`} unit="Current load" color="#ffaa00" live />
         <Stat label="Active Alerts" value={activeAlerts} unit="Requires attention" color="#ff4444" live />
         <Stat label="Carbon Today" value={Math.round(safeKpis.total_kwh*0.82)} unit="kg CO₂ (0.82/kWh)" color="#00ff88" live />
       </div>
-      <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
     </div>
   )
 }
@@ -1026,49 +1150,141 @@ export default function App() {
       )}
 
       {/* Top Nav */}
-      <nav style={{position:'sticky',top:0,zIndex:200,background:isDark?'rgba(5,10,20,0.96)':'rgba(240,244,255,0.97)',backdropFilter:'blur(12px)',borderBottom:`1px solid ${isDark?'rgba(0,212,255,0.2)':'rgba(0,102,204,0.15)'}`,padding:'0 12px',display:'flex',alignItems:'center',gap:5,height:52,flexWrap:'nowrap',overflowX:'auto'}}>
+      <nav style={{
+        position:'sticky',top:0,zIndex:200,
+        background: isDark
+          ? 'linear-gradient(180deg,rgba(2,8,22,0.98),rgba(3,10,26,0.95))'
+          : 'rgba(240,244,255,0.97)',
+        backdropFilter:'blur(20px)',
+        borderBottom:`1px solid ${isDark?'rgba(0,180,255,0.2)':'rgba(0,102,204,0.15)'}`,
+        boxShadow: isDark ? '0 4px 32px rgba(0,0,0,0.5), 0 0 1px rgba(0,180,255,0.15)' : '0 2px 20px rgba(0,0,0,0.08)',
+        padding:'0 14px',
+        display:'flex',alignItems:'center',gap:4,height:54,
+        flexWrap:'nowrap',overflowX:'auto',
+      }}>
 
         {/* Logo */}
-        <div style={{fontFamily:'Orbitron,monospace',fontSize:13,fontWeight:900,color:'#00d4ff',letterSpacing:2,marginRight:6,flexShrink:0}}>⚡ GRIDPULSE</div>
+        <div style={{
+          fontFamily:'Orbitron,monospace',fontSize:14,fontWeight:900,
+          background:'linear-gradient(90deg,#00d4ff 0%,#0077ff 50%,#00aaff 100%)',
+          WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent',
+          letterSpacing:2.5,marginRight:10,flexShrink:0,
+          filter:'drop-shadow(0 0 12px rgba(0,180,255,0.5))',
+        }}>⚡ GRIDPULSE</div>
+
+        {/* Separator */}
+        <div style={{width:1,height:20,background:'rgba(0,180,255,0.15)',marginRight:6,flexShrink:0}}/>
 
         {/* Page buttons */}
-        {NAV_ITEMS.map(({page,label,key})=>(
-          <button key={page} onClick={()=>setPage(page)} style={{background:currentPage===page?'rgba(0,212,255,0.12)':'transparent',border:`1px solid ${currentPage===page?'#00d4ff':'rgba(0,212,255,0.15)'}`,color:currentPage===page?'#00d4ff':'rgba(224,244,255,0.55)',fontFamily:'Inter,sans-serif',fontSize:9,fontWeight:500,padding:'4px 8px',borderRadius:4,cursor:'pointer',transition:'all 0.2s',whiteSpace:'nowrap',boxShadow:currentPage===page?'0 0 8px rgba(0,212,255,0.2)':'none'}}>
-            <span style={{opacity:0.35,fontSize:7,marginRight:2}}>[{key}]</span>{label}
-          </button>
-        ))}
+        {NAV_ITEMS.map(({page,label,key})=>{
+          const active = currentPage === page
+          return (
+            <button key={page} onClick={()=>setPage(page)} style={{
+              position:'relative',
+              background: active
+                ? 'linear-gradient(135deg,rgba(0,180,255,0.18),rgba(0,100,255,0.08))'
+                : 'transparent',
+              border: `1px solid ${active ? '#00d4ff' : 'rgba(0,180,255,0.12)'}`,
+              color: active ? '#00d4ff' : 'rgba(180,220,255,0.5)',
+              fontFamily:'Space Mono,monospace',
+              fontSize:9,fontWeight:active?700:400,
+              padding:'5px 9px',borderRadius:6,cursor:'pointer',
+              transition:'all 0.2s ease',
+              whiteSpace:'nowrap',
+              boxShadow: active
+                ? '0 0 14px rgba(0,212,255,0.25), inset 0 0 8px rgba(0,212,255,0.06)'
+                : 'none',
+              letterSpacing:'0.5px',
+            }}
+              onMouseEnter={e=>{if(!active){e.currentTarget.style.borderColor='rgba(0,212,255,0.3)';e.currentTarget.style.color='rgba(200,235,255,0.8)';e.currentTarget.style.background='rgba(0,180,255,0.06)'}}}
+              onMouseLeave={e=>{if(!active){e.currentTarget.style.borderColor='rgba(0,180,255,0.12)';e.currentTarget.style.color='rgba(180,220,255,0.5)';e.currentTarget.style.background='transparent'}}}
+            >
+              {/* Key badge */}
+              <span style={{
+                display:'inline-flex',alignItems:'center',justifyContent:'center',
+                width:14,height:14,borderRadius:3,
+                background: active ? 'rgba(0,212,255,0.2)' : 'rgba(255,255,255,0.06)',
+                border: active ? '1px solid rgba(0,212,255,0.4)' : '1px solid rgba(255,255,255,0.1)',
+                fontSize:7,fontWeight:700,color: active ? '#00d4ff' : 'rgba(180,220,255,0.3)',
+                marginRight:5,fontFamily:'monospace',letterSpacing:0,
+              }}>{key}</span>
+              {label}
+              {/* Active underline glow */}
+              {active && <div style={{position:'absolute',bottom:-1,left:'10%',right:'10%',height:2,background:'linear-gradient(90deg,transparent,#00d4ff,transparent)',boxShadow:'0 0 6px #00d4ff'}}/>}
+            </button>
+          )
+        })}
 
         {/* Spacer */}
         <div style={{flex:1}}/>
 
         {/* Live kWh ticker */}
-        <div style={{fontSize:10,fontFamily:'Orbitron,monospace',color:kwhDir==='▲'?'#ff4444':'#00ff88',letterSpacing:0.5,flexShrink:0,transition:'color 0.3s'}}>
-          {liveKwh} kWh {kwhDir}
+        <div style={{
+          display:'flex',alignItems:'center',gap:6,
+          background:'rgba(0,0,0,0.3)',
+          border:`1px solid ${kwhDir==='▲'?'rgba(255,68,68,0.3)':'rgba(0,255,136,0.25)'}`,
+          borderRadius:6,padding:'4px 10px',flexShrink:0,
+          boxShadow:`0 0 10px ${kwhDir==='▲'?'rgba(255,68,68,0.1)':'rgba(0,255,136,0.1)'}`,
+        }}>
+          <div style={{width:5,height:5,borderRadius:'50%',background:kwhDir==='▲'?'#ff4444':'#00ff88',boxShadow:`0 0 6px ${kwhDir==='▲'?'#ff4444':'#00ff88'}`,animation:'wsLivePulse 1.5s infinite'}}/>
+          <span style={{fontSize:10,fontFamily:'Orbitron,monospace',color:kwhDir==='▲'?'#ff6666':'#00ff88',letterSpacing:0.5,fontWeight:700}}>{liveKwh} kWh</span>
+          <span style={{fontSize:9,color:kwhDir==='▲'?'#ff4444':'#00ff88'}}>{kwhDir}</span>
         </div>
 
-        {/* WS status */}
-        <div style={{display:'flex',alignItems:'center',gap:4,fontSize:9,color:wsConnected?'#00ff88':'#ff4444',flexShrink:0}}>
-          <div style={{width:6,height:6,borderRadius:'50%',background:wsConnected?'#00ff88':'#ff4444',boxShadow:`0 0 6px ${wsConnected?'#00ff88':'#ff4444'}`,animation:wsConnected?'wsLivePulse 2s ease-in-out infinite':undefined}}/>
-          {wsConnected?'LIVE':'OFFLINE'}
+        {/* WS status pill */}
+        <div style={{
+          display:'flex',alignItems:'center',gap:5,
+          background: wsConnected ? 'rgba(0,255,136,0.07)' : 'rgba(255,68,68,0.07)',
+          border: `1px solid ${wsConnected?'rgba(0,255,136,0.3)':'rgba(255,68,68,0.3)'}`,
+          borderRadius:20,padding:'4px 10px',flexShrink:0,
+        }}>
+          <div style={{width:6,height:6,borderRadius:'50%',background:wsConnected?'#00ff88':'#ff4444',boxShadow:`0 0 8px ${wsConnected?'#00ff88':'#ff4444'}`,animation:'wsLivePulse 2s infinite'}}/>
+          <span style={{fontSize:8,fontWeight:700,letterSpacing:1,color:wsConnected?'#00ff88':'#ff4444',fontFamily:'Space Mono,monospace'}}>{wsConnected?'LIVE':'OFFLINE'}</span>
         </div>
 
-        {/* Demo mode toggle */}
-        <button onClick={toggleDemoMode} title="Demo Mode [D]" style={{background:demoMode?'rgba(255,170,0,0.2)':'transparent',border:`1px solid ${demoMode?'#ffaa00':'rgba(0,212,255,0.2)'}`,color:demoMode?'#ffaa00':'rgba(224,244,255,0.4)',fontSize:10,padding:'4px 8px',borderRadius:4,cursor:'pointer',flexShrink:0,animation:demoMode?'demoGlow 2s ease-in-out infinite':undefined}}>
-          {demoMode?'⏹ DEMO':'▶ DEMO'}
+        {/* Demo toggle — pill style */}
+        <button onClick={toggleDemoMode} title="Demo Mode [D]" style={{
+          background: demoMode ? 'rgba(255,170,0,0.15)' : 'rgba(255,255,255,0.04)',
+          border: `1px solid ${demoMode?'rgba(255,170,0,0.5)':'rgba(255,255,255,0.1)'}`,
+          color: demoMode ? '#ffaa00' : 'rgba(180,210,255,0.35)',
+          fontSize:9,padding:'5px 10px',borderRadius:6,cursor:'pointer',flexShrink:0,
+          fontFamily:'Space Mono,monospace',fontWeight:700,letterSpacing:1,
+          transition:'all 0.2s',
+          boxShadow: demoMode ? '0 0 12px rgba(255,170,0,0.2)' : 'none',
+          animation: demoMode ? 'demoGlow 2s ease-in-out infinite' : 'none',
+        }}>
+          {demoMode ? '⏹ DEMO' : '▶ DEMO'}
         </button>
 
-        {/* Theme toggle */}
-        <button onClick={toggleTheme} title="Toggle theme" style={{background:'transparent',border:'1px solid rgba(0,212,255,0.2)',color:'rgba(224,244,255,0.6)',fontSize:14,padding:'3px 8px',borderRadius:4,cursor:'pointer',flexShrink:0}}>
-          {isDark?'☀️':'🌙'}
-        </button>
+        {/* Theme toggle — icon button */}
+        <button onClick={toggleTheme} title="Toggle theme" style={{
+          background:'rgba(255,255,255,0.05)',
+          border:'1px solid rgba(0,180,255,0.15)',
+          borderRadius:8,
+          width:32,height:32,cursor:'pointer',flexShrink:0,
+          display:'flex',alignItems:'center',justifyContent:'center',
+          fontSize:15,transition:'all 0.2s',
+        }}
+          onMouseEnter={e=>{e.currentTarget.style.background='rgba(0,180,255,0.1)';e.currentTarget.style.borderColor='rgba(0,212,255,0.35)'}}
+          onMouseLeave={e=>{e.currentTarget.style.background='rgba(255,255,255,0.05)';e.currentTarget.style.borderColor='rgba(0,180,255,0.15)'}}
+        >{isDark?'☀️':'🌙'}</button>
 
         {/* Notification bell */}
         <NotificationBell/>
 
         {/* Profile avatar */}
-        <button onClick={()=>setPage('profile')} title="Profile & Settings [=]" style={{width:28,height:28,borderRadius:'50%',background:currentPage==='profile'?'rgba(0,212,255,0.25)':'rgba(0,212,255,0.1)',border:`1px solid ${currentPage==='profile'?'#00d4ff':'rgba(0,212,255,0.3)'}`,color:'#00d4ff',fontSize:10,fontFamily:'Orbitron,monospace',fontWeight:700,cursor:'pointer',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
-          GA
-        </button>
+        <button onClick={()=>setPage('profile')} title="Profile & Settings [=]" style={{
+          width:32,height:32,borderRadius:8,
+          background: currentPage==='profile'
+            ? 'linear-gradient(135deg,rgba(0,180,255,0.35),rgba(0,80,200,0.2))'
+            : 'linear-gradient(135deg,rgba(0,180,255,0.12),rgba(0,80,200,0.08))',
+          border: `1px solid ${currentPage==='profile'?'#00d4ff':'rgba(0,180,255,0.3)'}`,
+          color:'#00d4ff',fontSize:10,fontFamily:'Orbitron,monospace',fontWeight:900,
+          cursor:'pointer',flexShrink:0,
+          display:'flex',alignItems:'center',justifyContent:'center',
+          boxShadow: currentPage==='profile' ? '0 0 14px rgba(0,212,255,0.3)' : 'none',
+          transition:'all 0.2s',letterSpacing:1,
+        }}>GA</button>
       </nav>
 
       {/* Demo mode banner (sits below nav) */}
@@ -1093,19 +1309,97 @@ export default function App() {
 
       {/* Global styles */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&family=Space+Mono:wght@400;700&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        ::-webkit-scrollbar { width:6px; height:6px; }
-        ::-webkit-scrollbar-track { background:#050a14; }
-        ::-webkit-scrollbar-thumb { background:#00d4ff; border-radius:3px; }
+
+        /* ── Scrollbar ── */
+        ::-webkit-scrollbar { width:4px; height:4px; }
+        ::-webkit-scrollbar-track { background:rgba(0,0,0,0.3); }
+        ::-webkit-scrollbar-thumb {
+          background: linear-gradient(180deg,#00d4ff 0%,#0055ff 100%);
+          border-radius:4px;
+          box-shadow: 0 0 6px rgba(0,180,255,0.4);
+        }
         ::-webkit-scrollbar-thumb:hover { background:#00ffcc; }
+
+        /* ── Range slider — electric blue ── */
+        input[type=range] {
+          -webkit-appearance: none;
+          height: 3px;
+          border-radius: 3px;
+          background: linear-gradient(90deg, rgba(0,180,255,0.6), rgba(0,80,200,0.3));
+          outline: none;
+          cursor: pointer;
+        }
+        input[type=range]::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          width: 14px; height: 14px;
+          border-radius: 50%;
+          background: linear-gradient(135deg, #00d4ff, #0055ff);
+          border: 2px solid rgba(0,212,255,0.6);
+          box-shadow: 0 0 10px rgba(0,180,255,0.6), 0 0 20px rgba(0,100,255,0.3);
+          cursor: pointer;
+          transition: transform 0.15s, box-shadow 0.15s;
+        }
+        input[type=range]::-webkit-slider-thumb:hover {
+          transform: scale(1.25);
+          box-shadow: 0 0 16px rgba(0,212,255,0.9), 0 0 30px rgba(0,100,255,0.5);
+        }
+        input[type=range]::-moz-range-thumb {
+          width:14px;height:14px;border-radius:50%;
+          background:linear-gradient(135deg,#00d4ff,#0055ff);
+          border:2px solid rgba(0,212,255,0.6);
+          box-shadow:0 0 10px rgba(0,180,255,0.6);cursor:pointer;
+        }
+
+        /* ── Checkbox ── */
+        input[type=checkbox] {
+          accent-color: #00d4ff;
+          width:14px;height:14px;cursor:pointer;
+        }
+
+        /* ── Select dropdowns ── */
+        select {
+          background: rgba(0,15,40,0.7) !important;
+          border: 1px solid rgba(0,180,255,0.25) !important;
+          color: #c0e4ff !important;
+          border-radius: 6px !important;
+          padding: 6px 12px !important;
+          font-size: 10px !important;
+          font-family: 'Space Mono', monospace !important;
+          cursor: pointer;
+          outline: none;
+          transition: border-color 0.2s;
+        }
+        select:hover { border-color: rgba(0,212,255,0.5) !important; }
+        select:focus { border-color: #00d4ff !important; box-shadow: 0 0 0 2px rgba(0,212,255,0.15); }
+        option { background: #020c20; color: #c0e4ff; }
+
+        /* ── Table rows ── */
+        tbody tr { transition: background 0.15s; }
+        tbody tr:hover { background: rgba(0,180,255,0.05) !important; }
+
+        /* ── Button base reset ── */
+        button { font-family: 'Space Mono', monospace; }
+
+        /* ── Animations ── */
         @keyframes scanline { 0%{background-position:0 0} 100%{background-position:0 100vh} }
         @keyframes electricWipe { 0%{transform:translateX(-100%);opacity:0} 50%{opacity:1} 100%{transform:translateX(100%);opacity:0} }
-        @keyframes wsLivePulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(1.3)} }
+        @keyframes wsLivePulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(1.4)} }
         @keyframes shimmer { 0%,100%{transform:translateX(-100%)} 50%{transform:translateX(100%)} }
         @keyframes skeletonShimmer { 0%,100%{background-position:0% 0} 50%{background-position:100% 0} }
-        @keyframes demoGlow { 0%,100%{box-shadow:0 0 4px rgba(255,170,0,0.3)} 50%{box-shadow:0 0 12px rgba(255,170,0,0.7)} }
+        @keyframes demoGlow { 0%,100%{box-shadow:0 0 4px rgba(255,170,0,0.3)} 50%{box-shadow:0 0 16px rgba(255,170,0,0.8)} }
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+        @keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+        @keyframes heroTitleShimmer {
+          0% { background-position: -200% center; }
+          100% { background-position: 200% center; }
+        }
+        @keyframes panelGlow {
+          0%,100% { box-shadow: 0 4px 24px rgba(0,0,0,0.3),inset 0 1px 0 rgba(0,200,255,0.08); }
+          50% { box-shadow: 0 4px 32px rgba(0,150,255,0.12),inset 0 1px 0 rgba(0,200,255,0.12); }
+        }
+
         @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
         ${lightVars}
       `}</style>

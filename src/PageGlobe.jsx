@@ -1,7 +1,6 @@
 /**
  * GridPulse — India 3D Grid Globe
- * Pure Canvas 2D implementation — no WebGL context limits
- * Features: Realistic starfield · Shaded sphere globe · City nodes · Arc connections · Zoom/drag
+ * Fixed: green patch artifacts removed — land quads fully sphere-clipped
  */
 
 import { useRef, useEffect, useState, useCallback } from 'react'
@@ -57,7 +56,6 @@ function bezier3(p0, p1, p2, t) {
   }
 }
 
-// True PRNG (xorshift) for uniform star distribution
 function makeStars(count, W, H) {
   let s = 0xc0ffee42
   const rng = () => { s ^= s<<13; s ^= s>>17; s ^= s<<5; return (s>>>0)/0xffffffff }
@@ -93,7 +91,7 @@ function drawGlobe(ctx, cx, cy, R, rotY, rotX) {
   ctx.beginPath(); ctx.arc(cx, cy, glowR, 0, Math.PI*2)
   ctx.fillStyle = glow; ctx.fill()
 
-  // Base ocean
+  // Base ocean sphere
   const ocean = ctx.createRadialGradient(cx - R*0.28, cy - R*0.32, R*0.04, cx, cy, R)
   ocean.addColorStop(0,  '#102840')
   ocean.addColorStop(0.35,'#071e32')
@@ -101,13 +99,14 @@ function drawGlobe(ctx, cx, cy, R, rotY, rotX) {
   ocean.addColorStop(1,   '#020a14')
   ctx.save()
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI*2); ctx.fillStyle = ocean; ctx.fill()
-  ctx.beginPath(); ctx.arc(cx, cy, R-0.5, 0, Math.PI*2); ctx.clip()
+
+  // *** CRITICAL: clip everything inside the globe sphere ***
+  ctx.beginPath(); ctx.arc(cx, cy, R - 0.5, 0, Math.PI*2); ctx.clip()
 
   // Grid lines
   ctx.globalAlpha = 0.07
   ctx.strokeStyle = '#6699ff'
   ctx.lineWidth = 0.6
-
   for (let lat = -75; lat <= 75; lat += 15) {
     const phi = (90-lat)*Math.PI/180
     const sinP = Math.sin(phi), cosP = Math.cos(phi)
@@ -137,53 +136,45 @@ function drawGlobe(ctx, cx, cy, R, rotY, rotX) {
   }
   ctx.globalAlpha = 1
 
-  // Land masses as filled polygon grids
+  // Land masses — rendered as small quads, each skipped if ANY corner behind sphere
   const LANDS = [
-    // North America
-    { latA:10, latB:72, lonA:-168, lonB:-52, color:'#16391e', steps:6 },
-    // South America
-    { latA:-58, latB:13, lonA:-82, lonB:-34, color:'#153720', steps:5 },
-    // Europe
-    { latA:35, latB:72, lonA:-12, lonB:42, color:'#143319', steps:5 },
-    // Africa
-    { latA:-36, latB:38, lonA:-18, lonB:52, color:'#16381e', steps:6 },
-    // Asia (broad)
-    { latA:5, latB:78, lonA:25, lonB:150, color:'#153820', steps:7 },
-    // Australia
-    { latA:-44, latB:-10, lonA:112, lonB:154, color:'#153318', steps:4 },
-    // India (brighter highlight)
-    { latA:6, latB:37, lonA:68, lonB:98, color:'#1f5028', steps:6 },
+    { latA:6,  latB:37,  lonA:68,  lonB:98,  color:'#205c28', steps:12 }, // India (brighter)
+    { latA:10, latB:72,  lonA:-168,lonB:-52, color:'#163d1e', steps:12 }, // N America
+    { latA:-58,latB:13,  lonA:-82, lonB:-34, color:'#153720', steps:10 }, // S America
+    { latA:35, latB:72,  lonA:-12, lonB:42,  color:'#143319', steps:10 }, // Europe
+    { latA:-36,latB:38,  lonA:-18, lonB:52,  color:'#16381e', steps:12 }, // Africa
+    { latA:5,  latB:78,  lonA:25,  lonB:150, color:'#153820', steps:14 }, // Asia
+    { latA:-44,latB:-10, lonA:112, lonB:154, color:'#153318', steps:8  }, // Australia
   ]
 
   LANDS.forEach(({ latA, latB, lonA, lonB, color, steps }) => {
     ctx.fillStyle = color
     for (let li = 0; li < steps; li++) {
       for (let lj = 0; lj < steps; lj++) {
-        const la1 = latA + (latB-latA)*(li/steps)
-        const la2 = latA + (latB-latA)*((li+1)/steps)
-        const lo1 = lonA + (lonB-lonA)*(lj/steps)
-        const lo2 = lonA + (lonB-lonA)*((lj+1)/steps)
+        const la1 = latA + (latB - latA) * (li / steps)
+        const la2 = latA + (latB - latA) * ((li + 1) / steps)
+        const lo1 = lonA + (lonB - lonA) * (lj / steps)
+        const lo2 = lonA + (lonB - lonA) * ((lj + 1) / steps)
         const corners = [[la1,lo1],[la1,lo2],[la2,lo2],[la2,lo1]]
-        const proj = corners.map(([la,lo]) => {
-          const r = rotateYX(ll2xyz(la,lo), rotY, rotX)
-          return { sx: cx+r.x*R, sy: cy-r.y*R, z: r.z }
-        })
-        if (proj.every(p=>p.z<0)) continue
+        const rots = corners.map(([la,lo]) => rotateYX(ll2xyz(la,lo), rotY, rotX))
+        // Skip if any corner is behind or at the equator of the sphere
+        if (rots.some(r => r.z <= 0)) continue
+        const proj = rots.map(r => ({ sx: cx + r.x * R, sy: cy - r.y * R }))
         ctx.beginPath()
-        proj.forEach((p,i) => i===0?ctx.moveTo(p.sx,p.sy):ctx.lineTo(p.sx,p.sy))
+        proj.forEach((p, i) => i === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy))
         ctx.closePath(); ctx.fill()
       }
     }
   })
 
-  // Specular sun highlight
+  // Specular highlight
   const spec = ctx.createRadialGradient(cx-R*0.38, cy-R*0.38, 0, cx-R*0.22, cy-R*0.25, R*0.75)
   spec.addColorStop(0,'rgba(255,255,255,0.09)')
   spec.addColorStop(0.25,'rgba(255,255,255,0.03)')
   spec.addColorStop(1,'rgba(0,0,0,0)')
   ctx.fillStyle = spec; ctx.fillRect(cx-R,cy-R,R*2,R*2)
 
-  // Night side shadow
+  // Night shadow
   const shadow = ctx.createRadialGradient(cx+R*0.35, cy, R*0.2, cx+R*0.4, cy, R*1.3)
   shadow.addColorStop(0,'rgba(0,0,0,0)')
   shadow.addColorStop(0.55,'rgba(0,0,10,0.22)')
@@ -192,7 +183,7 @@ function drawGlobe(ctx, cx, cy, R, rotY, rotX) {
 
   ctx.restore()
 
-  // Atmospheric rim glow
+  // Atmospheric rim (outside clip)
   const rim = ctx.createRadialGradient(cx, cy, R*0.86, cx, cy, R*1.0)
   rim.addColorStop(0,'rgba(40,120,255,0)')
   rim.addColorStop(0.6,'rgba(50,130,255,0.12)')
@@ -205,7 +196,6 @@ export default function PageGlobe() {
   const { liveReadings, gridPulse, setPage } = useGridStore()
   const canvasRef = useRef(null)
 
-  // All mutable render state in a single ref — no re-render on changes
   const S = useRef({
     rotY: -0.85, rotX: 0.28,
     targetZoom: 1.0, zoom: 1.0,
@@ -241,7 +231,6 @@ export default function PageGlobe() {
     }))
   }, [liveReadings, gridPulse])
 
-  // Main RAF loop
   useEffect(() => {
     const canvas = canvasRef.current; if (!canvas) return
     const ctx = canvas.getContext('2d'); if (!ctx) return
@@ -253,7 +242,6 @@ export default function PageGlobe() {
       const s = S.current
       const cd = cityDataRef.current
 
-      // Size canvas to CSS size
       const W = canvas.clientWidth || 900
       const H = canvas.clientHeight || 580
       const dpr = Math.min(window.devicePixelRatio||1, 2)
@@ -265,7 +253,6 @@ export default function PageGlobe() {
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      // Stars
       if (!s.stars || s.starsW !== W || s.starsH !== H) {
         s.stars = makeStars(1400, W, H)
         s.starsW = W; s.starsH = H
@@ -274,7 +261,6 @@ export default function PageGlobe() {
       const R = Math.min(W, H) * 0.365 * s.zoom
       const cx = W * 0.47, cy = H * 0.50
 
-      // Physics
       if (!s.drag) {
         s.vx *= Math.pow(0.90, dt)
         s.vy *= Math.pow(0.90, dt)
@@ -283,14 +269,11 @@ export default function PageGlobe() {
       }
       s.zoom += (s.targetZoom - s.zoom) * Math.min(0.12*dt, 1)
 
-      // Clear
       ctx.fillStyle = '#010712'
       ctx.fillRect(0, 0, W, H)
 
-      // Stars
       drawStars(ctx, s.stars)
 
-      // Subtle nebula clouds
       for (let ni = 0; ni < 3; ni++) {
         const nx = W*(0.2+ni*0.28), ny = H*(0.25+ni*0.18)
         const nb = ctx.createRadialGradient(nx, ny, 0, nx, ny, W*0.18)
@@ -300,7 +283,6 @@ export default function PageGlobe() {
         ctx.beginPath(); ctx.arc(nx, ny, W*0.18, 0, Math.PI*2); ctx.fill()
       }
 
-      // Globe
       drawGlobe(ctx, cx, cy, R, s.rotY, s.rotX)
 
       // Arcs + particles
@@ -312,20 +294,15 @@ export default function PageGlobe() {
         if (rA.z<-0.25 && rB.z<-0.25) return
         const pA = project(rA, cx, cy, R)
         const pB = project(rB, cx, cy, R)
-
         const mid = {x:(rA.x+rB.x)/2, y:(rA.y+rB.y)/2, z:(rA.z+rB.z)/2}
         const ml = Math.sqrt(mid.x**2+mid.y**2+mid.z**2)||1
         const ctrl = {x:mid.x/ml*1.5, y:mid.y/ml*1.5, z:mid.z/ml*1.5}
         const pC = project(ctrl, cx, cy, R)
-
         const cityA = cd.find(c=>c.id===idA)
         const col = cityA?.stress==='critical'?'#ff4444':'#00aaff'
-
         ctx.beginPath(); ctx.moveTo(pA.x,pA.y)
         ctx.quadraticCurveTo(pC.x,pC.y, pB.x,pB.y)
         ctx.strokeStyle = col+'2e'; ctx.lineWidth=1.2; ctx.stroke()
-
-        // Particles along arc
         s.arcParticles[ai].forEach(p => {
           p.t = (p.t + p.speed*dt) % 1
           const bp = bezier3(rA, ctrl, rB, p.t)
@@ -343,31 +320,22 @@ export default function PageGlobe() {
         if (r3.z < 0.04) return
         const p = project(r3, cx, cy, R)
         if (!p.vis || !isFinite(p.x) || !isFinite(p.y)) return
-
         const kwh = city.currentKwh ?? city.baseKwh
         const col = city.stress==='critical'?'#ff4444':city.stress==='high'?'#ffaa00':'#00ccff'
         const sel = selectedIdRef.current===city.id
         const pulse = Math.sin(ts*0.002 + i*0.75)*0.5+0.5
-
-        // Energy tower
         const th = (kwh/22)*30
         const tg = ctx.createLinearGradient(p.x, p.y, p.x, p.y-th)
         tg.addColorStop(0,col+'bb'); tg.addColorStop(1,col+'08')
         ctx.fillStyle=tg; ctx.fillRect(p.x-2,p.y-th,4,th)
-
-        // Outer pulse ring
         const rr = (sel?15:9)+pulse*3.5
         ctx.beginPath(); ctx.arc(p.x,p.y,rr,0,Math.PI*2)
         ctx.strokeStyle = col+Math.floor(pulse*150+55).toString(16).padStart(2,'0')
         ctx.lineWidth = sel?2.5:1.5; ctx.stroke()
-
-        // Critical alert
         if (city.stress==='critical') {
           ctx.beginPath(); ctx.arc(p.x,p.y,rr+7*pulse,0,Math.PI*2)
           ctx.strokeStyle=`rgba(255,68,68,${0.22*pulse})`; ctx.lineWidth=5; ctx.stroke()
         }
-
-        // Core dot with glow
         ctx.save()
         ctx.shadowColor=col; ctx.shadowBlur=sel?20:10
         const dg = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,sel?6:4)
@@ -375,8 +343,6 @@ export default function PageGlobe() {
         ctx.beginPath(); ctx.arc(p.x,p.y,sel?5.5:3.5,0,Math.PI*2)
         ctx.fillStyle=dg; ctx.fill()
         ctx.restore()
-
-        // Label (offset for readability)
         ctx.save()
         ctx.shadowColor=col; ctx.shadowBlur=sel?14:7
         ctx.font=`${sel?'bold ':''}10px "Space Mono",monospace`
@@ -394,7 +360,6 @@ export default function PageGlobe() {
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  // Pointer drag
   const onPD = useCallback(e => {
     const s = S.current
     s.drag=true; s.lastX=e.clientX; s.lastY=e.clientY; s.vx=0; s.vy=0
@@ -409,7 +374,6 @@ export default function PageGlobe() {
   },[])
   const onPU = useCallback(()=>{ S.current.drag=false },[])
 
-  // Wheel zoom
   const onWheel = useCallback(e => {
     e.preventDefault()
     S.current.targetZoom = Math.max(0.45, Math.min(4.0, S.current.targetZoom - e.deltaY*0.0008))
@@ -420,7 +384,6 @@ export default function PageGlobe() {
     return () => c.removeEventListener('wheel', onWheel)
   },[onWheel])
 
-  // Click to select
   const onClick = useCallback(e => {
     const canvas = canvasRef.current; if(!canvas) return
     const rect = canvas.getBoundingClientRect()
@@ -439,7 +402,6 @@ export default function PageGlobe() {
     setSelectedId(prev => prev===hit?null:hit)
   },[])
 
-  // Derived stats
   const safe = cityData.filter(Boolean)
   const total = safe.reduce((s,c)=>s+(c.currentKwh??c.baseKwh),0)
   const worst = safe.reduce((a,b)=>(b.currentKwh??b.baseKwh)>(a.currentKwh??a.baseKwh)?b:a, safe[0])
@@ -449,7 +411,6 @@ export default function PageGlobe() {
 
   return (
     <div style={{padding:16, display:'flex', flexDirection:'column', gap:14}}>
-      {/* Header */}
       <div style={{display:'flex', alignItems:'center', gap:12}}>
         <div style={{fontFamily:'Orbitron,monospace', fontSize:17, fontWeight:900, color:'#00d4ff', letterSpacing:2}}>
           🌏 INDIA GRID GLOBE
@@ -459,9 +420,7 @@ export default function PageGlobe() {
         </div>
       </div>
 
-      {/* Main */}
       <div style={{display:'flex', gap:14, alignItems:'flex-start'}}>
-        {/* Canvas */}
         <div style={{flex:1, minWidth:0, position:'relative', borderRadius:12,
           border:'1px solid rgba(0,212,255,0.18)', overflow:'hidden',
           background:'#010712', cursor:'grab'}}>
@@ -478,7 +437,6 @@ export default function PageGlobe() {
           </div>
         </div>
 
-        {/* Right panel */}
         <div style={{width:278, flexShrink:0, display:'flex', flexDirection:'column', gap:10}}>
           {selCity ? (
             <div style={{background:'rgba(0,212,255,0.04)',
@@ -525,7 +483,6 @@ export default function PageGlobe() {
             </div>
           )}
 
-          {/* City list */}
           <div style={{background:'rgba(0,0,0,0.28)',border:'1px solid rgba(0,212,255,0.12)',borderRadius:10,overflow:'hidden'}}>
             <div style={{padding:'9px 13px',borderBottom:'1px solid rgba(0,212,255,0.1)',
               fontFamily:'Space Mono,monospace',fontSize:8,letterSpacing:2,color:'#00ffcc'}}>
@@ -556,7 +513,6 @@ export default function PageGlobe() {
         </div>
       </div>
 
-      {/* Stats bar */}
       <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10,
         background:'rgba(0,0,0,0.38)',border:'1px solid rgba(0,212,255,0.12)',
         borderRadius:10,padding:'12px 16px',backdropFilter:'blur(8px)'}}>

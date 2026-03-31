@@ -140,6 +140,7 @@ const AmbientParticles = memo(function AmbientParticles({ speed=1 }) {
   useEffect(() => {
     const c=ref.current; if(!c)return
     const ctx=c.getContext('2d')
+    if(!ctx) return
     const COUNT = PARTICLE_CAPS.ambient
     const pts=Array.from({length:COUNT},()=>({x:Math.random()*window.innerWidth,y:Math.random()*window.innerHeight,vx:(Math.random()-0.5)*0.25*speed,vy:(Math.random()-0.5)*0.25*speed,r:Math.random()*1.5+0.5,o:Math.random()*0.07+0.02}))
     let frame
@@ -155,6 +156,94 @@ const AmbientParticles = memo(function AmbientParticles({ speed=1 }) {
   return <canvas ref={ref} style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:1,width:'100%',height:'100%'}}/>
 })
 
+// ─── Electron Orbitals (Hero) ─────────────────────────────────────────────────
+const ElectronOrbitals = memo(function ElectronOrbitals() {
+  const ref = useRef()
+  useEffect(() => {
+    const c = ref.current; if (!c) return
+    const ctx = c.getContext('2d'); if (!ctx) return
+
+    // 3 electrons, one per orbital ring (radii match the 180/260/340 rings ÷ 2)
+    const electrons = [
+      { orbit: 90,  angle: 0,    speed: 0.028,  color: '#00d4ff', trailColor: 'rgba(0,212,255,', size: 3.5 },
+      { orbit: 130, angle: 2.09, speed: -0.019, color: '#00ffcc', trailColor: 'rgba(0,255,204,', size: 3   },
+      { orbit: 170, angle: 4.19, speed: 0.013,  color: '#ffaa00', trailColor: 'rgba(255,170,0,',  size: 2.5 },
+    ]
+
+    // Each electron keeps a trail history
+    const TRAIL_LEN = 22
+    const trails = electrons.map(() => [])
+
+    let frame
+    const draw = () => {
+      const parent = c.parentElement
+      if (!parent) return
+      const W = parent.clientWidth || 500
+      const H = parent.clientHeight || 380
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
+      ctx.clearRect(0, 0, W, H)
+
+      const cx = W / 2
+      const cy = H / 2
+
+      electrons.forEach((e, ei) => {
+        e.angle += e.speed
+
+        // Slight ellipse tilt per orbit
+        const tilt = ei === 0 ? 0.18 : ei === 1 ? -0.14 : 0.22
+        const x = cx + Math.cos(e.angle) * e.orbit
+        const y = cy + Math.sin(e.angle) * e.orbit * (1 - Math.abs(tilt))
+
+        // Store trail
+        trails[ei].push({ x, y })
+        if (trails[ei].length > TRAIL_LEN) trails[ei].shift()
+
+        // Draw trail — fade from transparent to brighter
+        trails[ei].forEach((pt, ti) => {
+          const progress = ti / TRAIL_LEN
+          const alpha = progress * progress * 0.55
+          const radius = e.size * progress * 0.7
+          ctx.beginPath()
+          ctx.arc(pt.x, pt.y, Math.max(0.5, radius), 0, Math.PI * 2)
+          ctx.fillStyle = `${e.trailColor}${alpha.toFixed(3)})`
+          ctx.fill()
+        })
+
+        // Outer glow
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, e.size * 4)
+        glow.addColorStop(0, `${e.trailColor}0.45)`)
+        glow.addColorStop(0.4, `${e.trailColor}0.15)`)
+        glow.addColorStop(1, `${e.trailColor}0)`)
+        ctx.beginPath()
+        ctx.arc(x, y, e.size * 4, 0, Math.PI * 2)
+        ctx.fillStyle = glow
+        ctx.fill()
+
+        // Core electron dot
+        ctx.beginPath()
+        ctx.arc(x, y, e.size, 0, Math.PI * 2)
+        ctx.fillStyle = '#ffffff'
+        ctx.shadowColor = e.color
+        ctx.shadowBlur = 8
+        ctx.fill()
+        ctx.shadowBlur = 0
+      })
+
+      frame = requestAnimationFrame(draw)
+    }
+
+    draw()
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  return (
+    <canvas
+      ref={ref}
+      style={{ position: 'absolute', inset: 0, pointerEvents: 'none', width: '100%', height: '100%', zIndex: 1 }}
+    />
+  )
+})
+
 // ─── PAGE 1: Hero ─────────────────────────────────────────────────────────────
 function PageHero() {
   const { kpis, alerts, setPage } = useGridStore()
@@ -166,9 +255,12 @@ function PageHero() {
   return (
     <div style={{padding:20}}>
       <div style={{minHeight:380,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',position:'relative',overflow:'hidden'}}>
+        {/* Orbital rings */}
         {[180,260,340].map((r,i)=>(
           <div key={i} style={{position:'absolute',width:r,height:r,borderRadius:'50%',border:`1px solid rgba(0,212,255,${0.07-i*0.01})`,animation:`spin ${18+i*7}s linear infinite`,animationDirection:i%2?'reverse':'normal'}}/>
         ))}
+        {/* Floating electrons on the orbital rings */}
+        <ElectronOrbitals />
         <div style={{position:'relative',zIndex:2}}>
           <div style={{fontSize:9,letterSpacing:3,color:'#00ffcc',marginBottom:12,fontWeight:600}}>SMART ELECTRICITY ANALYTICS · HYDERABAD</div>
           <div style={{fontFamily:'Orbitron,monospace',fontSize:38,fontWeight:900,letterSpacing:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>

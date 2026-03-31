@@ -18,12 +18,20 @@ const FALLBACK_INSIGHTS = [
 
 async function fetchInsights(kpis, alerts) {
   const key = import.meta.env.VITE_CLAUDE_API_KEY
-  if (!key) return FALLBACK_INSIGHTS
+  
+  // Rotating simulated insights
+  const simulated = [
+    ...FALLBACK_INSIGHTS,
+    { icon: '🌍', text: `Grid stress is currently ${kpis.grid_stress.toFixed(0)}% — nominal for this hour`, color: '#00d4ff' },
+    { icon: '📉', text: `Total consumption today: ${kpis.total_kwh.toFixed(0)} kWh (within 5% of forecast)`, color: '#00ff88' },
+  ].sort(() => Math.random() - 0.5).slice(0, 5)
+
+  if (!key || key === '') return simulated
 
   try {
     const resp = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
         model: 'claude-sonnet-4-20250514',
         max_tokens: 400,
@@ -47,7 +55,7 @@ Use red for warnings, green for positive, cyan for info, amber for caution.`
   } catch (e) {
     // silent fail
   }
-  return FALLBACK_INSIGHTS
+  return simulated
 }
 
 export default function AIInsightFeed() {

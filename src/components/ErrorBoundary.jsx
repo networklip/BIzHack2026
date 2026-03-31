@@ -25,12 +25,22 @@ export class ErrorBoundary extends Component {
 
   render() {
     if (!this.state.hasError) return this.props.children
-    return this.props.fallback || <DefaultErrorFallback onRetry={() => this.setState({ hasError: false, error: null })} label={this.props.label} />
+    return this.props.fallback || (
+      <DefaultErrorFallback
+        onRetry={() => this.setState({ hasError: false, error: null })}
+        label={this.props.label}
+        error={this.state.error}
+      />
+    )
   }
 }
 
 // ── Page-level Error Fallback ───────────────────────────────────────────────
-function DefaultErrorFallback({ onRetry, label }) {
+function DefaultErrorFallback({ onRetry, label, error }) {
+  const errorMessage = typeof error?.message === 'string' && error.message
+    ? error.message
+    : null
+
   return (
     <div style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -43,6 +53,24 @@ function DefaultErrorFallback({ onRetry, label }) {
       <div style={{ fontSize: 12, color: COLORS.textMuted, maxWidth: 300 }}>
         Something went wrong rendering this section. Check your connection and try again.
       </div>
+      {errorMessage && (
+        <div style={{
+          maxWidth: 560,
+          width: '100%',
+          textAlign: 'left',
+          fontSize: 11,
+          lineHeight: 1.5,
+          color: '#ffb3b3',
+          background: 'rgba(255,68,68,0.08)',
+          border: '1px solid rgba(255,68,68,0.3)',
+          borderRadius: 8,
+          padding: '10px 12px',
+          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+          overflowX: 'auto',
+        }}>
+          <strong style={{ color: '#ff7070' }}>Error:</strong> {errorMessage}
+        </div>
+      )}
       <button
         onClick={onRetry}
         style={{

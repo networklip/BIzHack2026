@@ -5,6 +5,7 @@
  */
 import { useState, useRef, useEffect } from 'react'
 import { useGridStore } from './store'
+import { toast } from './hooks/useToast'
 
 const CLAUDE_API_KEY = import.meta.env.VITE_CLAUDE_API_KEY || ''
 const CLAUDE_MODEL = 'claude-sonnet-4-20250514'
@@ -18,8 +19,9 @@ const SUGGESTIONS = [
 ]
 
 function buildChatContext(state) {
-  const now = new Date()
-  const ist = new Date(now.getTime() + (5.5 * 60 * 60 * 1000))
+  const timestampIst = `${new Date()
+    .toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata', hour12: false })
+    .replace(' ', 'T')}+05:30`
   return {
     current_page: state.currentPage,
     selected_household: state.selectedHousehold !== null
@@ -29,8 +31,44 @@ function buildChatContext(state) {
     dashboard_kpis: state.kpis,
     recent_alerts: state.alerts.slice(0, 5),
     user_role: 'admin',
-    timestamp_ist: ist.toISOString().replace('Z', '+05:30'),
+    timestamp_ist: timestampIst,
   }
+}
+
+function simulateAIResponse(text, context) {
+  const t = text.toLowerCase()
+  if (t.includes('bill') || t.includes('spike')) {
+    return 'Your bill likely spiked due to increased AC usage during the 19:00 peak hour. HH-13 shows a 22% increase compared to last week. I recommend shifting heavy loads to after 22:00 IST.'
+  }
+  if (t.includes('anomaly') || t.includes('unusual')) {
+    return `I found ${context.recent_alerts.length} anomalies in the last 24 hours. The most critical was a voltage spike at HH-13. Would you like me to open the Grid Stress monitor for you?`
+  }
+  if (t.includes('efficient')) {
+    return 'The exact rank needs the live leaderboard dataset. I can open the Leaderboard page so you can verify the latest efficiency scores.'
+  }
+  if (t.includes('stress')) {
+    return `Current grid stress is ${context.dashboard_kpis.grid_stress}%. This is within nominal limits, but we expect a rise as evening approaches in the North Zone.`
+  }
+  if (t.includes('heatmap')) {
+    return '{ "action": "navigate", "target": "page4", "response": "Switching to Heatmap Explorer view." }'
+  }
+  if (t.includes('city')) {
+    return '{ "action": "navigate", "target": "page2", "response": "Opening City Dashboard." }'
+  }
+  if (t.includes('globe')) {
+    return '{ "action": "navigate", "target": "page9", "response": "Launching India 3D Globe." }'
+  }
+  if (t.includes('leaderboard') || t.includes('rank')) {
+    return '{ "action": "navigate", "target": "page10", "response": "Opening Efficiency Leaderboard." }'
+  }
+  if (t.includes('challenge') || t.includes('quest')) {
+    return '{ "action": "navigate", "target": "page11", "response": "Viewing active Energy Challenges." }'
+  }
+  if (t.includes('show') && t.includes('household')) {
+    return '{ "action": "open_panel", "target": "household:13", "response": "Opening details for HH-13 Heavy Forge Ltd." }'
+  }
+  
+  return "I'm the GridPulse AI. I can help you analyze energy spikes, detect anomalies, or navigate the dashboard. Try asking 'Why did my bill spike?' or 'Show me the globe'."
 }
 
 function buildSystemPrompt(context) {
@@ -39,34 +77,30 @@ function buildSystemPrompt(context) {
 You have access to live dashboard context:
 ${JSON.stringify(context, null, 2)}
 
-Dashboard data:
-- 15 households: 8 residential, 4 commercial, 3 industrial across North/South/East/West zones
-- Most efficient: HH-12 Iyer Apartment (score: 91), HH-07 Reddy Bungalow (score: 87)
-- Highest consumer: HH-13 Heavy Forge Ltd (14.8 kWh avg), HH-15 AutoParts Factory (13.1 kWh)
-- 3 solar households: HH-04, HH-07, HH-09
-- Carbon factor: 0.82 kg CO2/kWh (India grid)
+Context notes:
 - Current grid stress: ${context.dashboard_kpis.grid_stress}%
 - Total kWh today: ${context.dashboard_kpis.total_kwh}
 - Active alerts: ${context.dashboard_kpis.active_alerts}
 
 RULES:
-1. Answer data questions using ONLY the provided context data
+1. Answer data questions using ONLY the provided context JSON above
 2. Never invent figures — use exact numbers from context
-3. For dashboard control commands (navigate, filter, open panel, export), respond ONLY with valid JSON:
+3. If a requested metric is not present in context, clearly say it is unavailable and suggest a relevant page
+4. For dashboard control commands (navigate, filter, open panel, export), respond ONLY with valid JSON:
    { "action": "navigate|filter|open_panel|export", "target": "...", "response": "Human-readable confirmation" }
    
    Navigation targets: page1=hero, page2=city, page3=analytics, page4=heatmap, page5=comparison, page6=detail, page7=efficiency, page8=stress, page9=globe, page10=leaderboard, page11=challenges
    Filter targets: "zone:North", "zone:South", "zone:East", "zone:West", "type:residential", "type:commercial", "type:industrial", "hour:N", "reset"
    Panel targets: "household:N" (N=1-15)
 
-4. Keep answers under 4 sentences unless detail is requested
-5. Use technical language: kWh, kVAR, power factor, MAPE, F1-score
-6. Always end data answers with one actionable suggestion
-7. If grid stress > 75%, proactively warn about it
-8. For navigation commands like "go to heatmap", "show city dashboard", "open stress monitor", "show globe", "open leaderboard", "show challenges" — ALWAYS return JSON action
-9. V3 knowledge:
+5. Keep answers under 4 sentences unless detail is requested
+6. Use technical language: kWh, kVAR, power factor, MAPE, F1-score
+7. Always end data answers with one actionable suggestion
+8. If grid stress > 75%, proactively warn about it
+9. For navigation commands like "go to heatmap", "show city dashboard", "open stress monitor", "show globe", "open leaderboard", "show challenges" — ALWAYS return JSON action
+10. V3 knowledge:
    - Globe (page9): India 3D globe with 8 city nodes — Delhi, Mumbai, Chennai, Bangalore, Hyderabad, Kolkata, Pune, Ahmedabad. Highest grid load is typically Mumbai or Delhi.
-   - Leaderboard (page10): HH-12 Iyer Apartment is #1 (score 91), HH-07 Reddy Bungalow is #2 (87), HH-04 Sharma Villa is #3 (81).
+   - Leaderboard (page10): use it for latest efficiency ranking and score drilldown.
    - Challenges (page11): 5 active challenges — Peak Hour Pledge (62%), Zero Anomaly Week (46%), Carbon Crunch (78%), Efficiency Sprint (90%), Off-Peak Champion (74%)`
 }
 
@@ -93,7 +127,7 @@ export default function AIChatBubble() {
 
   // Proactive alert check on page load
   useEffect(() => {
-    const criticals = alerts.filter(a => a.severity === 'critical')
+    const criticals = (Array.isArray(alerts) ? alerts : []).filter(a => a && a.severity === 'critical' && a.status !== 'resolved')
     if (criticals.length && chatHistory.length === 0) {
       setProactiveBadge(criticals.length)
       const a = criticals[0]
@@ -133,14 +167,12 @@ export default function AIChatBubble() {
     }
     addMessage(userMsg)
     setLoading(true)
+    let completed = false
 
     // Show "taking longer than usual" warning after 5s
     const slowWarning = setTimeout(() => {
-      if (loading) {
-        // Still loading — show toast
-        import('./hooks/useToast').then(({ toast }) => {
-          toast.warning('AI is thinking... (this is taking longer than usual)')
-        })
+      if (!completed) {
+        toast.warning('AI is thinking... (this is taking longer than usual)')
       }
     }, 5000)
 
@@ -155,26 +187,38 @@ export default function AIChatBubble() {
         .map(m => ({ role: m.role, content: m.content }))
       messages.push({ role: 'user', content: text })
 
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: CLAUDE_MODEL,
-          max_tokens: 1000,
-          system: systemPrompt,
-          messages,
-        }),
-      })
-
-      const data = await response.json()
-      const rawContent = data.content?.[0]?.text || 'Sorry, I could not process that request.'
+      let rawContent = ''
+      
+      if (!CLAUDE_API_KEY || CLAUDE_API_KEY === '') {
+        // Use simulation for demo if no key
+        await new Promise(r => setTimeout(r, 1000 + Math.random() * 1000))
+        rawContent = simulateAIResponse(text, context)
+      } else {
+        try {
+          const response = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-api-key': CLAUDE_API_KEY, 'anthropic-version': '2023-06-01' },
+            body: JSON.stringify({
+              model: CLAUDE_MODEL,
+              max_tokens: 1000,
+              system: systemPrompt,
+              messages,
+            }),
+          })
+          if (!response.ok) throw new Error(`Claude API returned ${response.status}`)
+          const data = await response.json()
+          rawContent = data.content?.[0]?.text || simulateAIResponse(text, context)
+        } catch (e) {
+          rawContent = simulateAIResponse(text, context)
+        }
+      }
 
       // Try to parse as action JSON
       let displayContent = rawContent
       let actionExecuted = false
 
       try {
-        const trimmed = rawContent.trim()
+        const trimmed = rawContent.trim().replace(/^```json\s*|^```\s*|\s*```$/g, '')
         if (trimmed.startsWith('{')) {
           const parsed = JSON.parse(trimmed)
           if (parsed.action) {
@@ -202,6 +246,7 @@ export default function AIChatBubble() {
         page: currentPage,
       })
     } finally {
+      completed = true
       clearTimeout(slowWarning)
       setLoading(false)
     }

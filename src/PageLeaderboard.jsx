@@ -4,24 +4,47 @@
  */
 import { useState, useEffect, useRef } from 'react'
 import { useGridStore } from './store'
+import { HOUSEHOLDS } from './data/households'
 
-const HH = [
-  { id:'HH-12', name:'Iyer Apartment',     type:'Residential', zone:'West',  effScore:91, solar:false, weeklyChange:+3,  carbon:1.8, saved:2.2,  improved:8,  status:'active'   },
-  { id:'HH-07', name:'Reddy Bungalow',     type:'Residential', zone:'East',  effScore:87, solar:true,  weeklyChange:+1,  carbon:2.1, saved:1.9,  improved:3,  status:'active'   },
-  { id:'HH-04', name:'Sharma Villa',       type:'Residential', zone:'West',  effScore:81, solar:true,  weeklyChange:-2,  carbon:2.3, saved:1.5,  improved:-2, status:'active'   },
-  { id:'HH-14', name:'Patel Farm',         type:'Residential', zone:'South', effScore:75, solar:false, weeklyChange:+5,  carbon:2.4, saved:1.3,  improved:5,  status:'active'   },
-  { id:'HH-01', name:'Rao Residence',      type:'Residential', zone:'North', effScore:72, solar:false, weeklyChange:0,   carbon:2.6, saved:1.1,  improved:0,  status:'active'   },
-  { id:'HH-10', name:'Prasad Household',   type:'Residential', zone:'South', effScore:68, solar:false, weeklyChange:-1,  carbon:2.9, saved:0.9,  improved:-1, status:'active'   },
-  { id:'HH-08', name:'Sunrise Apartments', type:'Residential', zone:'West',  effScore:63, solar:false, weeklyChange:+2,  carbon:3.1, saved:0.7,  improved:6,  status:'caution'  },
-  { id:'HH-02', name:'Mehta Commercial',   type:'Commercial',  zone:'South', effScore:61, solar:false, weeklyChange:-3,  carbon:6.9, saved:0.5,  improved:-5, status:'active'   },
-  { id:'HH-05', name:'TechPark Block A',   type:'Commercial',  zone:'North', effScore:58, solar:false, weeklyChange:+1,  carbon:7.5, saved:0.4,  improved:2,  status:'caution'  },
-  { id:'HH-06', name:'Kumar Family',       type:'Residential', zone:'South', effScore:55, solar:false, weeklyChange:-4,  carbon:3.4, saved:0.2,  improved:-8, status:'warning'  },
-  { id:'HH-09', name:'City Mall',          type:'Commercial',  zone:'North', effScore:49, solar:true,  weeklyChange:+3,  carbon:9.2, saved:0.1,  improved:7,  status:'warning'  },
-  { id:'HH-03', name:'Vizag Steel Works',  type:'Industrial',  zone:'East',  effScore:45, solar:false, weeklyChange:-2,  carbon:10.2,saved:0,    improved:-3, status:'warning'  },
-  { id:'HH-11', name:'DataCenter Hyd',     type:'Commercial',  zone:'East',  effScore:42, solar:false, weeklyChange:+1,  carbon:8.9, saved:0,    improved:2,  status:'warning'  },
-  { id:'HH-15', name:'AutoParts Factory',  type:'Industrial',  zone:'East',  effScore:38, solar:false, weeklyChange:-5,  carbon:10.7,saved:0,    improved:-9, status:'critical' },
-  { id:'HH-13', name:'Heavy Forge Ltd',    type:'Industrial',  zone:'North', effScore:34, solar:false, weeklyChange:-3,  carbon:12.1,saved:0,    improved:-6, status:'critical' },
-]
+const WEEKLY_STATS = {
+  'HH-01': { weeklyChange: 0,  improved: 0 },
+  'HH-02': { weeklyChange: -3, improved: -5 },
+  'HH-03': { weeklyChange: -2, improved: -3 },
+  'HH-04': { weeklyChange: -2, improved: -2 },
+  'HH-05': { weeklyChange: 1,  improved: 2 },
+  'HH-06': { weeklyChange: -4, improved: -8 },
+  'HH-07': { weeklyChange: 1,  improved: 3 },
+  'HH-08': { weeklyChange: 2,  improved: 6 },
+  'HH-09': { weeklyChange: 3,  improved: 7 },
+  'HH-10': { weeklyChange: -1, improved: -1 },
+  'HH-11': { weeklyChange: 1,  improved: 2 },
+  'HH-12': { weeklyChange: 3,  improved: 8 },
+  'HH-13': { weeklyChange: -3, improved: -6 },
+  'HH-14': { weeklyChange: 5,  improved: 5 },
+  'HH-15': { weeklyChange: -5, improved: -9 },
+}
+
+function scoreToStatus(score) {
+  if (score < 40) return 'critical'
+  if (score < 55) return 'warning'
+  if (score < 65) return 'caution'
+  return 'active'
+}
+
+const HH = [...HOUSEHOLDS]
+  .map((h) => {
+    const stats = WEEKLY_STATS[h.id] || { weeklyChange: 0, improved: 0 }
+    const estimatedCarbon = Number((h.avgKwh * 0.82).toFixed(1))
+    return {
+      ...h,
+      weeklyChange: stats.weeklyChange,
+      improved: stats.improved,
+      saved: Number(Math.max(0, (h.effScore - 50) / 20).toFixed(1)),
+      carbon: estimatedCarbon,
+      status: scoreToStatus(h.effScore),
+    }
+  })
+  .sort((a, b) => b.effScore - a.effScore)
 
 const BADGES = [
   { id:'efficiency_king', icon:'📉', name:'Efficiency King',   desc:'Highest efficiency score overall',    color:'#ffd700', awardedTo:'HH-12', earned:true  },
@@ -41,6 +64,17 @@ const METRICS = [
   { key: 'saved',        label: 'Most kWh Saved'   },
   { key: 'improved',     label: 'Most Improved'    },
   { key: 'carbonInv',    label: 'Lowest Carbon'    },
+]
+
+const TABLE_COLUMNS = [
+  { key: 'rank',         label: 'Rank' },
+  { key: 'name',         label: 'Household' },
+  { key: 'type',         label: 'Type' },
+  { key: 'zone',         label: 'Zone' },
+  { key: 'effScore',     label: 'Score' },
+  { key: 'weeklyChange', label: 'Weekly Δ' },
+  { key: 'carbon',       label: 'Carbon (kg)' },
+  { key: 'status',       label: 'Status' },
 ]
 
 function PodiumBlock({ rank, household, animating }) {
@@ -119,9 +153,49 @@ export default function PageLeaderboard() {
 
   // Compute sorted data
   const sorted = [...HH].sort((a, b) => {
-    const av = metric === 'carbonInv' ? -a.carbon : a[metric]
-    const bv = metric === 'carbonInv' ? -b.carbon : b[metric]
-    return (bv - av) * sortDir
+    const statusOrder = { active: 4, caution: 3, warning: 2, critical: 1 }
+    let av
+    let bv
+
+    switch (sortCol) {
+      case 'rank':
+      case 'effScore':
+        av = a.effScore
+        bv = b.effScore
+        break
+      case 'weeklyChange':
+        av = a.weeklyChange
+        bv = b.weeklyChange
+        break
+      case 'carbon':
+        av = a.carbon
+        bv = b.carbon
+        break
+      case 'name':
+      case 'type':
+      case 'zone':
+        av = String(a[sortCol]).toLowerCase()
+        bv = String(b[sortCol]).toLowerCase()
+        break
+      case 'status':
+        av = statusOrder[a.status] || 0
+        bv = statusOrder[b.status] || 0
+        break
+      case 'saved':
+      case 'improved':
+        av = a[sortCol]
+        bv = b[sortCol]
+        break
+      default:
+        av = a.effScore
+        bv = b.effScore
+    }
+
+    if (typeof av === 'string' || typeof bv === 'string') {
+      return av.localeCompare(bv) * sortDir
+    }
+
+    return (av - bv) * sortDir
   })
 
   const top3 = (() => {
@@ -131,7 +205,12 @@ export default function PageLeaderboard() {
 
   function switchMetric(m) {
     setAnimating(true)
-    setTimeout(() => { setMetric(m); setAnimating(false) }, 300)
+    setTimeout(() => {
+      setMetric(m)
+      setSortDir(-1)
+      setSortCol(m === 'carbonInv' ? 'carbon' : m)
+      setAnimating(false)
+    }, 300)
   }
 
   function handleSort(col) {
@@ -250,10 +329,10 @@ export default function PageLeaderboard() {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: 'rgba(255,215,0,0.06)', borderBottom: '1px solid rgba(255,215,0,0.15)' }}>
-                  {['Rank', 'Household', 'Type', 'Zone', 'Score', 'Weekly Δ', 'Carbon (kg)', 'Status'].map(col => (
+                  {TABLE_COLUMNS.map((col) => (
                     <th
-                      key={col}
-                      onClick={() => handleSort(col.toLowerCase().replace(' ', ''))}
+                      key={col.key}
+                      onClick={() => handleSort(col.key)}
                       style={{
                         padding: '10px 14px', textAlign: 'left', fontSize: 8, fontWeight: 700,
                         color: '#ffd700', letterSpacing: 1.5, textTransform: 'uppercase',
@@ -261,7 +340,7 @@ export default function PageLeaderboard() {
                         fontFamily: 'Orbitron,monospace',
                       }}
                     >
-                      {col} {sortCol === col.toLowerCase().replace(' ', '') ? (sortDir === -1 ? '▼' : '▲') : ''}
+                      {col.label} {sortCol === col.key ? (sortDir === -1 ? '▼' : '▲') : ''}
                     </th>
                   ))}
                 </tr>

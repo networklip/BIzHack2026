@@ -119,7 +119,7 @@ export const FONT = {
 }
 
 // ── Page Names ──────────────────────────────────────────────────────────────
-export const PAGES = ['hero','city','analytics','heatmap','comparison','detail','efficiency','stress']
+export const PAGES = ['hero','city','analytics','heatmap','comparison','detail','efficiency','stress','globe','leaderboard','challenges']
 
 export const PAGE_LABELS = {
   hero:        'Hero',

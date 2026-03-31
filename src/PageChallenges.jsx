@@ -4,18 +4,7 @@
  */
 import { useState, useEffect, useRef } from 'react'
 import { useGridStore } from './store'
-
-const HOUSEHOLDS = [
-  { id:'HH-01', name:'Rao Residence',      zone:'North' },
-  { id:'HH-02', name:'Mehta Commercial',   zone:'South' },
-  { id:'HH-04', name:'Sharma Villa',       zone:'West'  },
-  { id:'HH-06', name:'Kumar Family',       zone:'South' },
-  { id:'HH-07', name:'Reddy Bungalow',     zone:'East'  },
-  { id:'HH-08', name:'Sunrise Apartments', zone:'West'  },
-  { id:'HH-10', name:'Prasad Household',   zone:'South' },
-  { id:'HH-12', name:'Iyer Apartment',     zone:'West'  },
-  { id:'HH-14', name:'Patel Farm',         zone:'South' },
-]
+import { HOUSEHOLDS } from './data/households'
 
 const now = Date.now()
 const CHALLENGES = [

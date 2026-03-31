@@ -7,24 +7,7 @@ import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls, Text } from '@react-three/drei'
 import { EffectComposer, Bloom, ChromaticAberration } from '@react-three/postprocessing'
 import * as THREE from 'three'
-
-const HOUSEHOLDS = [
-  { id: 'HH-01', name: 'Rao Residence',    type: 'Residential', zone: 'North', avgKwh: 3.2,  effScore: 72 },
-  { id: 'HH-02', name: 'Mehta Commercial', type: 'Commercial',  zone: 'South', avgKwh: 8.4,  effScore: 61 },
-  { id: 'HH-03', name: 'Vizag Steel',      type: 'Industrial',  zone: 'East',  avgKwh: 12.4, effScore: 45 },
-  { id: 'HH-04', name: 'Sharma Villa',     type: 'Residential', zone: 'West',  avgKwh: 2.8,  effScore: 81 },
-  { id: 'HH-05', name: 'TechPark A',       type: 'Commercial',  zone: 'North', avgKwh: 9.1,  effScore: 58 },
-  { id: 'HH-06', name: 'Kumar Family',     type: 'Residential', zone: 'South', avgKwh: 4.1,  effScore: 55 },
-  { id: 'HH-07', name: 'Reddy Bungalow',   type: 'Residential', zone: 'East',  avgKwh: 2.5,  effScore: 87 },
-  { id: 'HH-08', name: 'Sunrise Apts',     type: 'Residential', zone: 'West',  avgKwh: 3.8,  effScore: 63 },
-  { id: 'HH-09', name: 'City Mall',        type: 'Commercial',  zone: 'North', avgKwh: 11.2, effScore: 49 },
-  { id: 'HH-10', name: 'Prasad HH',        type: 'Residential', zone: 'South', avgKwh: 3.5,  effScore: 68 },
-  { id: 'HH-11', name: 'DataCenter',       type: 'Commercial',  zone: 'East',  avgKwh: 10.8, effScore: 42 },
-  { id: 'HH-12', name: 'Iyer Apt',         type: 'Residential', zone: 'West',  avgKwh: 2.2,  effScore: 91 },
-  { id: 'HH-13', name: 'Heavy Forge',      type: 'Industrial',  zone: 'North', avgKwh: 14.8, effScore: 34 },
-  { id: 'HH-14', name: 'Patel Farm',       type: 'Residential', zone: 'South', avgKwh: 2.9,  effScore: 75 },
-  { id: 'HH-15', name: 'AutoParts',        type: 'Industrial',  zone: 'East',  avgKwh: 13.1, effScore: 38 },
-]
+import { HOUSEHOLDS } from './data/households'
 
 function getColor(type) {
   return type === 'Industrial' ? new THREE.Color('#ffaa00')

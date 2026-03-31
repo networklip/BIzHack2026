@@ -10,14 +10,10 @@ import AIChatBubble from './AIChatBubble'
 import { NotificationBell } from './NotificationCenter'
 import { DemoModeTour } from './DemoMode'
 import { PDFProgressOverlay, usePDFReport } from './PDFOverlay'
-import AIInsightFeed from './AIInsightFeed'
-import PageProfile from './PageProfile'
-import PageGlobe from './PageGlobe'
-import PageLeaderboard from './PageLeaderboard'
-import PageChallenges from './PageChallenges'
 import { ErrorBoundary, Skeleton } from './components/ErrorBoundary'
 import { ToastContainer } from './hooks/useToast'
-import { PAGES, PARTICLE_CAPS } from './constants'
+import { PARTICLE_CAPS, TARIFF_RATES } from './constants'
+import { HOUSEHOLDS as HH } from './data/households'
 import { Line, Bar, Doughnut, Bubble } from 'react-chartjs-2'
 import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement,
@@ -29,25 +25,11 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement,
 
 const CityCanvas3D   = lazy(() => import('./CityCanvas3D'))
 const HeatmapTerrain = lazy(() => import('./HeatmapTerrain'))
-
-// ─── Data (from scenario2_smart_meter_dataset.xlsx) ──────────────────────────
-const HH = [
-  { id:'HH-01', name:'Sharma Residence',  type:'Residential', zone:'North', city:'Delhi',     avgKwh:42.9, effScore:75, tariff:'Standard', solar:false, residents:3, segment:'Efficient Daytime' },
-  { id:'HH-02', name:'Kapoor Apartment',  type:'Residential', zone:'North', city:'Delhi',     avgKwh:49.0, effScore:53, tariff:'Standard', solar:false, residents:5, segment:'Efficient Daytime' },
-  { id:'HH-03', name:'Gupta Villa',       type:'Residential', zone:'North', city:'Delhi',     avgKwh:60.0, effScore:57, tariff:'Green',    solar:true,  residents:1, segment:'Night Heavy User'  },
-  { id:'HH-04', name:'Mehta House',       type:'Residential', zone:'West',  city:'Mumbai',    avgKwh:48.7, effScore:72, tariff:'Green',    solar:true,  residents:5, segment:'Efficient Daytime' },
-  { id:'HH-05', name:'Patel Flat',        type:'Residential', zone:'West',  city:'Mumbai',    avgKwh:51.0, effScore:69, tariff:'Standard', solar:false, residents:3, segment:'Efficient Daytime' },
-  { id:'HH-06', name:'Malhotra Villa',    type:'Residential', zone:'West',  city:'Mumbai',    avgKwh:49.4, effScore:66, tariff:'Standard', solar:false, residents:3, segment:'Efficient Daytime' },
-  { id:'HH-07', name:'Iyer Residence',    type:'Residential', zone:'South', city:'Chennai',   avgKwh:57.8, effScore:69, tariff:'Green',    solar:true,  residents:3, segment:'Night Heavy User'  },
-  { id:'HH-08', name:'Rajan Apartment',   type:'Residential', zone:'South', city:'Chennai',   avgKwh:51.2, effScore:72, tariff:'Standard', solar:false, residents:2, segment:'Efficient Daytime' },
-  { id:'HH-09', name:'Suresh Villa',      type:'Residential', zone:'South', city:'Chennai',   avgKwh:47.4, effScore:71, tariff:'Standard', solar:false, residents:2, segment:'Efficient Daytime' },
-  { id:'HH-10', name:'Reddy House',       type:'Residential', zone:'South', city:'Bangalore', avgKwh:41.7, effScore:74, tariff:'Green',    solar:true,  residents:5, segment:'Efficient Daytime' },
-  { id:'HH-11', name:'Nair Apartment',    type:'Residential', zone:'South', city:'Bangalore', avgKwh:48.5, effScore:77, tariff:'Standard', solar:false, residents:3, segment:'Efficient Daytime' },
-  { id:'HH-12', name:'Krishnan Villa',    type:'Residential', zone:'South', city:'Bangalore', avgKwh:54.2, effScore:70, tariff:'Standard', solar:false, residents:1, segment:'Efficient Daytime' },
-  { id:'HH-13', name:'Rao Residence',     type:'Residential', zone:'East',  city:'Hyderabad', avgKwh:39.6, effScore:84, tariff:'Green',    solar:true,  residents:2, segment:'Efficient Daytime' },
-  { id:'HH-14', name:'Kumar Apartment',   type:'Residential', zone:'East',  city:'Hyderabad', avgKwh:55.3, effScore:62, tariff:'Standard', solar:false, residents:4, segment:'Night Heavy User'  },
-  { id:'HH-15', name:'Venkat Villa',      type:'Residential', zone:'East',  city:'Hyderabad', avgKwh:37.6, effScore:73, tariff:'Standard', solar:false, residents:3, segment:'Morning Spiker'    },
-]
+const AIInsightFeed  = lazy(() => import('./AIInsightFeed'))
+const PageProfile    = lazy(() => import('./PageProfile'))
+const PageGlobe      = lazy(() => import('./PageGlobe'))
+const PageLeaderboard = lazy(() => import('./PageLeaderboard'))
+const PageChallenges = lazy(() => import('./PageChallenges'))
 
 function sr(s, i) { return Math.abs(Math.sin(s*9301+i*49297+233995))*0.5+0.5 }
 function getHourly(idx, h) {
@@ -62,6 +44,62 @@ function getHourly(idx, h) {
 const CD = {
   scales:{x:{ticks:{color:'#445566',font:{size:9}},grid:{color:'rgba(0,212,255,0.05)'}},y:{ticks:{color:'#445566',font:{size:9}},grid:{color:'rgba(0,212,255,0.05)'}}},
   plugins:{legend:{display:false}}, responsive:true, maintainAspectRatio:false, animation:{duration:600},
+}
+
+const DEFAULT_KPIS = { total_kwh: 847.3, active_alerts: 0, avg_efficiency: 58.4, grid_stress: 68, carbon_kg: 694 }
+const DEFAULT_VISUAL_SETTINGS = { bloomIntensity: 1.5, particleSpeed: 1.0, scanlines: true, reducedMotion: false }
+
+function toFiniteNumber(value, fallback = 0) {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(numeric) ? numeric : fallback
+}
+
+function normalizeKpis(kpis) {
+  const source = kpis && typeof kpis === 'object' ? kpis : {}
+  return {
+    total_kwh: toFiniteNumber(source.total_kwh, DEFAULT_KPIS.total_kwh),
+    active_alerts: toFiniteNumber(source.active_alerts, DEFAULT_KPIS.active_alerts),
+    avg_efficiency: toFiniteNumber(source.avg_efficiency, DEFAULT_KPIS.avg_efficiency),
+    grid_stress: toFiniteNumber(source.grid_stress, DEFAULT_KPIS.grid_stress),
+    carbon_kg: toFiniteNumber(source.carbon_kg, DEFAULT_KPIS.carbon_kg),
+  }
+}
+
+function normalizeGridPulse(gridPulse) {
+  if (!gridPulse || typeof gridPulse !== 'object') return null
+  return {
+    total_kwh_now: toFiniteNumber(gridPulse.total_kwh_now, DEFAULT_KPIS.total_kwh),
+    grid_stress_pct: toFiniteNumber(gridPulse.grid_stress_pct, DEFAULT_KPIS.grid_stress),
+    active_anomalies: toFiniteNumber(gridPulse.active_anomalies, 0),
+    peak_household_id: toFiniteNumber(gridPulse.peak_household_id, 0),
+  }
+}
+
+function normalizeVisualSettings(settings) {
+  const visual = settings && typeof settings === 'object' && settings.visual && typeof settings.visual === 'object'
+    ? settings.visual
+    : {}
+  return {
+    ...DEFAULT_VISUAL_SETTINGS,
+    ...visual,
+    particleSpeed: toFiniteNumber(visual.particleSpeed, DEFAULT_VISUAL_SETTINGS.particleSpeed),
+    bloomIntensity: toFiniteNumber(visual.bloomIntensity, DEFAULT_VISUAL_SETTINGS.bloomIntensity),
+  }
+}
+
+function polarToCartesian(cx, cy, radius, angleDeg) {
+  const angle = (angleDeg - 90) * Math.PI / 180
+  return {
+    x: cx + radius * Math.cos(angle),
+    y: cy + radius * Math.sin(angle),
+  }
+}
+
+function describeArc(cx, cy, radius, startAngle, endAngle) {
+  const start = polarToCartesian(cx, cy, radius, endAngle)
+  const end = polarToCartesian(cx, cy, radius, startAngle)
+  const largeArcFlag = endAngle - startAngle <= 180 ? 0 : 1
+  return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArcFlag} 0 ${end.x} ${end.y}`
 }
 
 // ─── Shared UI ───────────────────────────────────────────────────────────────
@@ -119,7 +157,12 @@ const AmbientParticles = memo(function AmbientParticles({ speed=1 }) {
 
 // ─── PAGE 1: Hero ─────────────────────────────────────────────────────────────
 function PageHero() {
-  const { kpis, wsConnected, setPage } = useGridStore()
+  const { kpis, alerts, setPage } = useGridStore()
+  const safeKpis = normalizeKpis(kpis)
+  const householdCount = HH.length
+  const hourlyReadings = householdCount * 24 * 60
+  const activeAlerts = (Array.isArray(alerts) ? alerts : []).filter((a) => a && a.status !== 'resolved').length
+  const anomalyRate = `${Math.max(1, Math.round((activeAlerts / Math.max(householdCount, 1)) * 100))}%`
   return (
     <div style={{padding:20}}>
       <div style={{minHeight:380,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',position:'relative',overflow:'hidden'}}>
@@ -131,7 +174,7 @@ function PageHero() {
           <div style={{fontFamily:'Orbitron,monospace',fontSize:38,fontWeight:900,letterSpacing:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>
           <div style={{fontSize:13,color:'rgba(224,244,255,0.55)',letterSpacing:2,marginBottom:36}}>See the energy your meters never showed you</div>
           <div style={{display:'flex',gap:32,justifyContent:'center',flexWrap:'wrap',marginBottom:32}}>
-            {[['15','Households','#00d4ff'],['21,600','Hourly Readings','#00ffcc'],['5%','Anomaly Rate','#ffaa00'],['5','AI/ML Models','#00ff88']].map(([n,l,c])=>(
+            {[[String(householdCount),'Households','#00d4ff'],[hourlyReadings.toLocaleString('en-IN'),'Hourly Readings','#00ffcc'],[anomalyRate,'Anomaly Rate','#ffaa00'],['5','AI/ML Models','#00ff88']].map(([n,l,c])=>(
               <div key={l}><div style={{fontFamily:'Orbitron,monospace',fontSize:26,fontWeight:700,color:c,textShadow:`0 0 12px ${c}66`}}>{n}</div><div style={{fontSize:9,letterSpacing:1.5,color:'rgba(224,244,255,0.45)'}}>{l}</div></div>
             ))}
           </div>
@@ -146,10 +189,10 @@ function PageHero() {
         </div>
       </div>
       <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginTop:8}}>
-        <Stat label="Total Consumption" value={`${kpis.total_kwh}`} unit="kWh today" live />
-        <Stat label="Grid Stress" value={`${Math.round(kpis.grid_stress)}%`} unit="Current load" color="#ffaa00" live />
-        <Stat label="Active Alerts" value={kpis.active_alerts} unit="Requires attention" color="#ff4444" live />
-        <Stat label="Carbon Today" value={Math.round(kpis.total_kwh*0.82)} unit="kg CO₂ (0.82/kWh)" color="#00ff88" live />
+        <Stat label="Total Consumption" value={`${safeKpis.total_kwh}`} unit="kWh today" live />
+        <Stat label="Grid Stress" value={`${Math.round(safeKpis.grid_stress)}%`} unit="Current load" color="#ffaa00" live />
+        <Stat label="Active Alerts" value={activeAlerts} unit="Requires attention" color="#ff4444" live />
+        <Stat label="Carbon Today" value={Math.round(safeKpis.total_kwh*0.82)} unit="kg CO₂ (0.82/kWh)" color="#00ff88" live />
       </div>
       <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
     </div>
@@ -159,6 +202,7 @@ function PageHero() {
 // ─── PAGE 2: City ─────────────────────────────────────────────────────────────
 function PageCity() {
   const { filters, setFilter, wsConnected, gridPulse, getLiveKwh } = useGridStore()
+  const safeGridPulse = normalizeGridPulse(gridPulse)
 
   const hotHH = HH.reduce((best,hh,i)=>{
     const k=getLiveKwh(i+1)||hh.avgKwh
@@ -166,6 +210,14 @@ function PageCity() {
   },{kwh:0})
 
   const effHH = [...HH].sort((a,b)=>b.effScore-a.effScore)[0]
+  const zoneBreakdown = ['North','South','East','West'].map((z) => {
+    const value = HH
+      .map((hh, i) => ({ hh, kwh: getLiveKwh(i + 1) || hh.avgKwh }))
+      .filter(({ hh }) => hh.zone === z)
+      .reduce((sum, item) => sum + item.kwh, 0)
+    return [z, Math.round(value * 10) / 10]
+  })
+  const maxZoneValue = Math.max(1, ...zoneBreakdown.map(([, v]) => v))
 
   return (
     <div style={{padding:16}}>
@@ -176,8 +228,8 @@ function PageCity() {
             <div style={{display:'flex',alignItems:'center',gap:10}}>
               <div style={{fontSize:10,color:'rgba(224,244,255,0.5)'}}>CITY VIEW — <span style={{color:'#00ffcc'}}>{String(filters.hour).padStart(2,'0')}:00 IST</span></div>
               {/* LIVE badge */}
-              <div style={{display:'flex',alignItems:'center',gap:4,fontSize:8,fontWeight:700,letterSpacing:1,padding:'2px 7px',borderRadius:3,background:wsConnected?'rgba(255,68,68,0.15)':'rgba(100,100,100,0.15)',border:`1px solid ${wsConnected?'#ff4444':'#666'}`,color:wsConnected?'#ff4444':'#888'}}>
-                <span style={{width:5,height:5,borderRadius:'50%',background:wsConnected?'#ff4444':'#666',animation:wsConnected?'wsLivePulse 1.5s ease-in-out infinite':undefined,display:'inline-block'}}/>
+              <div style={{display:'flex',alignItems:'center',gap:4,fontSize:8,fontWeight:700,letterSpacing:1,padding:'2px 7px',borderRadius:3,background:wsConnected?'rgba(0,255,136,0.15)':'rgba(100,100,100,0.15)',border:`1px solid ${wsConnected?'#00ff88':'#666'}`,color:wsConnected?'#00ff88':'#888'}}>
+                <span style={{width:5,height:5,borderRadius:'50%',background:wsConnected?'#00ff88':'#666',animation:wsConnected?'wsLivePulse 1.5s ease-in-out infinite':undefined,display:'inline-block'}}/>
                 LIVE
               </div>
             </div>
@@ -200,8 +252,8 @@ function PageCity() {
 
         <div style={{display:'flex',flexDirection:'column',gap:8}}>
           {/* Live grid pulse stats */}
-          <Stat label="Grid Total Now" value={`${gridPulse?gridPulse.total_kwh_now.toFixed(1):847} kWh`} unit="Live aggregate" live />
-          <Stat label="Grid Stress" value={`${gridPulse?Math.round(gridPulse.grid_stress_pct):68}%`} unit="Real-time" color="#ffaa00" live />
+          <Stat label="Grid Total Now" value={`${safeGridPulse ? safeGridPulse.total_kwh_now.toFixed(1) : 847} kWh`} unit="Live aggregate" live />
+          <Stat label="Grid Stress" value={`${safeGridPulse ? Math.round(safeGridPulse.grid_stress_pct) : 68}%`} unit="Real-time" color="#ffaa00" live />
 
           {/* Hottest household card */}
           <Panel style={{padding:12}}>
@@ -221,14 +273,14 @@ function PageCity() {
 
           <Panel style={{padding:12}}>
             <div style={{fontSize:9,letterSpacing:1,color:'rgba(224,244,255,0.4)',marginBottom:8}}>ZONE BREAKDOWN</div>
-            {[['North',212],['South',234],['East',198],['West',203]].map(([z,v])=>(
+            {zoneBreakdown.map(([z,v])=>(
               <div key={z} style={{marginBottom:8}}>
                 <div style={{display:'flex',justifyContent:'space-between',fontSize:10,marginBottom:3}}>
                   <span style={{color:'rgba(224,244,255,0.6)'}}>{z}</span>
                   <span style={{color:'#00d4ff',fontFamily:'Orbitron,monospace',fontSize:9}}>{v} kWh</span>
                 </div>
                 <div style={{height:4,background:'rgba(255,255,255,0.08)',borderRadius:2}}>
-                  <div style={{height:'100%',width:`${v/234*100}%`,background:'#00d4ff',borderRadius:2,transition:'width 0.6s ease'}}/>
+                  <div style={{height:'100%',width:`${v/maxZoneValue*100}%`,background:'#00d4ff',borderRadius:2,transition:'width 0.6s ease'}}/>
                 </div>
               </div>
             ))}
@@ -292,16 +344,16 @@ function PageAnalytics() {
       </div>
 
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:12}}>
-        <Panel style={{padding:14}}>\
+        <Panel style={{padding:14}}>
           <ST>24-Hour Demand Forecast</ST>
           <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI predicts electricity demand for tomorrow — solid line = actual, dashed = AI forecast</div>
-          <div style={{height:150}}>\
-            <Line data={{labels:hours,datasets:[\
-              {label:'Actual',data:actual,borderColor:'#00d4ff',borderWidth:2,fill:false,pointRadius:0,tension:0.4},\
-              {label:'AI Forecast',data:forecast,borderColor:'#00ffcc',borderWidth:1.5,fill:false,pointRadius:0,tension:0.4,borderDash:[4,3]},\
-              {label:'Upper',data:upper,borderColor:'transparent',fill:'+1',backgroundColor:'rgba(0,255,204,0.08)',pointRadius:0},\
-              {label:'Lower',data:lower,borderColor:'transparent',fill:false,pointRadius:0},\
-            ]}} options={{...CD,plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}}}}/>\
+          <div style={{height:150}}>
+            <Line data={{labels:hours,datasets:[
+              {label:'Actual',data:actual,borderColor:'#00d4ff',borderWidth:2,fill:false,pointRadius:0,tension:0.4},
+              {label:'AI Forecast',data:forecast,borderColor:'#00ffcc',borderWidth:1.5,fill:false,pointRadius:0,tension:0.4,borderDash:[4,3]},
+              {label:'Upper',data:upper,borderColor:'transparent',fill:'+1',backgroundColor:'rgba(0,255,204,0.08)',pointRadius:0},
+              {label:'Lower',data:lower,borderColor:'transparent',fill:false,pointRadius:0},
+            ]}} options={{...CD,plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}}}}/>
           </div>
         </Panel>
 
@@ -354,7 +406,9 @@ function PageAnalytics() {
       </div>
 
       <Panel style={{padding:14,minHeight:200}}>
-        <AIInsightFeed/>
+        <Suspense fallback={<Skeleton h={140}/>}>
+          <AIInsightFeed/>
+        </Suspense>
       </Panel>
     </div>
   )
@@ -394,20 +448,23 @@ function PageHeatmap() {
 function PageComparison() {
   const { setPage, setSelectedHousehold } = useGridStore()
   const avg = HH.reduce((a,h)=>a+h.avgKwh,0)/HH.length
+  const highestConsumer = HH.reduce((best, hh) => (hh.avgKwh > best.avgKwh ? hh : best), HH[0])
+  const mostEfficient = HH.reduce((best, hh) => (hh.effScore > best.effScore ? hh : best), HH[0])
+  const solarCount = HH.filter((hh) => hh.solar).length
   return (
     <div style={{padding:16}}>
       <ST>Household Comparison</ST>
       <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginBottom:12}}>
-        <Stat label="Highest Consumer" value="HH-13" unit="14.8 kWh avg" color="#ff4444"/>
-        <Stat label="Most Efficient" value="HH-12" unit="Score: 91" color="#00ff88"/>
-        <Stat label="Solar Households" value="3" unit="15-20% savings" color="#00ffcc"/>
-        <Stat label="Network Avg" value="5.7 kWh" unit="Per hour peak"/>
+        <Stat label="Highest Consumer" value={highestConsumer.id} unit={`${highestConsumer.avgKwh.toFixed(1)} kWh avg`} color="#ff4444"/>
+        <Stat label="Most Efficient" value={mostEfficient.id} unit={`Score: ${mostEfficient.effScore}`} color="#00ff88"/>
+        <Stat label="Solar Households" value={String(solarCount)} unit="15-20% savings" color="#00ffcc"/>
+        <Stat label="Network Avg" value={`${avg.toFixed(1)} kWh`} unit="Per hour peak"/>
       </div>
       <Panel style={{padding:14,marginBottom:12}}>
         <div style={{height:220}}>
           <Bar data={{labels:HH.map(h=>h.id),datasets:[
             {label:'Avg kWh',data:HH.map(h=>h.avgKwh),backgroundColor:HH.map(h=>h.type==='Industrial'?'rgba(255,170,0,0.5)':h.type==='Commercial'?'rgba(0,255,204,0.5)':'rgba(0,212,255,0.5)'),borderColor:HH.map(h=>h.type==='Industrial'?'#ffaa00':h.type==='Commercial'?'#00ffcc':'#00d4ff'),borderWidth:1.5},
-            {label:'Avg',data:Array(15).fill(avg),type:'line',borderColor:'#ff444499',borderWidth:1,borderDash:[4,3],pointRadius:0,fill:false},
+            {label:'Avg',data:Array(HH.length).fill(avg),type:'line',borderColor:'#ff444499',borderWidth:1,borderDash:[4,3],pointRadius:0,fill:false},
           ]}} options={{...CD,scales:{x:{...CD.scales.x,ticks:{...CD.scales.x.ticks,autoSkip:false,maxRotation:45}},y:CD.scales.y},plugins:{legend:{labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:8}}}}}/>
         </div>
       </Panel>
@@ -451,7 +508,8 @@ function PageDetail() {
   const hh = HH[idx]
   const ec = hh.effScore>=71?'#00ff88':hh.effScore>=40?'#ffaa00':'#ff4444'
   const hourData = Array.from({length:24},(_,h)=>getHourly(idx,h))
-  const billEst = Math.round(hh.avgKwh*24*30*5.5)
+  const tariffRate = TARIFF_RATES[hh.tariff] || TARIFF_RATES.Standard
+  const billEst = Math.round(hh.avgKwh * 24 * 30 * tariffRate)
   const peakProb = Math.round(30+sr(idx,99)*60)
 
   // Overlay latest live reading for current hour
@@ -532,6 +590,10 @@ function PageEfficiency() {
   const { setPage, setSelectedHousehold } = useGridStore()
   // Sparkline data per household (7-day scores)
   const getSparkline = (idx) => Array.from({length:7},(_,d)=>HH[idx].effScore+Math.round((sr(idx,d)-0.5)*8))
+  const greenCount = HH.filter((hh) => hh.effScore >= 71).length
+  const amberCount = HH.filter((hh) => hh.effScore >= 40 && hh.effScore <= 70).length
+  const criticalCount = HH.filter((hh) => hh.effScore < 40).length
+  const networkAvg = (HH.reduce((sum, hh) => sum + hh.effScore, 0) / HH.length).toFixed(1)
   const mostImproved = HH.reduce((best,hh,i)=>{
     const spark=getSparkline(i)
     const improvement=spark[6]-spark[0]
@@ -542,10 +604,10 @@ function PageEfficiency() {
     <div style={{padding:16}}>
       <ST>Efficiency Scorecard — All Households</ST>
       <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginBottom:14}}>
-        <Stat label="Green (71–100)" value="6" unit="Households" color="#00ff88"/>
-        <Stat label="Amber (40–70)" value="7" unit="Households" color="#ffaa00"/>
-        <Stat label="Critical (0–39)" value="2" unit="Households" color="#ff4444"/>
-        <Stat label="Network Avg" value="58.4" unit="Efficiency score"/>
+        <Stat label="Green (71–100)" value={String(greenCount)} unit="Households" color="#00ff88"/>
+        <Stat label="Amber (40–70)" value={String(amberCount)} unit="Households" color="#ffaa00"/>
+        <Stat label="Critical (0–39)" value={String(criticalCount)} unit="Households" color="#ff4444"/>
+        <Stat label="Network Avg" value={networkAvg} unit="Efficiency score"/>
       </div>
 
       <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:10}}>
@@ -594,7 +656,7 @@ function PageEfficiency() {
       {/* Fleet benchmark line label */}
       <div style={{marginTop:10,padding:'8px 14px',background:'rgba(0,212,255,0.05)',border:'1px solid rgba(0,212,255,0.1)',borderRadius:6,fontSize:10,color:'rgba(224,244,255,0.6)',display:'flex',alignItems:'center',gap:8}}>
         <div style={{width:20,height:2,background:'#00d4ff',borderRadius:1}}/>
-        Fleet benchmark: 58.4 average · Click any gauge to open household detail
+        Fleet benchmark: {networkAvg} average · Click any gauge to open household detail
       </div>
     </div>
   )
@@ -602,38 +664,24 @@ function PageEfficiency() {
 
 // ─── PAGE 8: Grid Stress ──────────────────────────────────────────────────────
 function PageStress() {
-  const { kpis, alerts, gridPulse } = useGridStore()
-  const stress = gridPulse ? Math.round(gridPulse.grid_stress_pct) : Math.round(kpis.grid_stress)
-  const color = stress>=90?'#ff4444':stress>=75?'#ff8800':stress>=50?'#ffaa00':'#00ff88'
-  const statusText = stress>=90?'CRITICAL — Reduce load immediately':stress>=75?'HIGH STRESS — Monitor closely':stress>=50?'ELEVATED — Normal operations':'NOMINAL — Grid stable'
+  const { kpis, alerts, gridPulse, acknowledgeAlert, resolveAlert, reopenAlert } = useGridStore()
+  const safeKpis = normalizeKpis(kpis)
+  const safeGridPulse = normalizeGridPulse(gridPulse)
+  const stress = safeGridPulse ? Math.round(safeGridPulse.grid_stress_pct) : Math.round(safeKpis.grid_stress)
   const [simStress, setSimStress] = useState(stress)
   const displayStress = simStress
-
-  const canvasRef = useRef()
-  useEffect(()=>{
-    const c=canvasRef.current;if(!c)return
-    c.width=320;c.height=200
-    const ctx=c.getContext('2d'),cx=160,cy=170,r=110
-    const start=Math.PI*0.75,end=Math.PI*2.25
-    ctx.clearRect(0,0,320,200)
-    ctx.beginPath();ctx.arc(cx,cy,r,start,end);ctx.strokeStyle='rgba(255,255,255,0.06)';ctx.lineWidth=20;ctx.lineCap='round';ctx.stroke()
-    const dispC=displayStress>=90?'#ff4444':displayStress>=75?'#ff8800':displayStress>=50?'#ffaa00':'#00ff88'
-    [[0,50,'#00ff88'],[50,75,'#ffaa00'],[75,90,'#ff8800'],[90,100,'#ff4444']].forEach(([s,e,c2])=>{
-      if(s>=displayStress)return
-      const a1=start+(s/100)*(end-start),a2=start+(Math.min(e,displayStress)/100)*(end-start)
-      ctx.beginPath();ctx.arc(cx,cy,r,a1,a2);ctx.strokeStyle=c2;ctx.lineWidth=20;ctx.lineCap='round';ctx.stroke()
-    })
-    for(let i=0;i<=10;i++){
-      const angle=start+(i/10)*(end-start)
-      const x1=cx+(r-14)*Math.cos(angle),y1=cy+(r-14)*Math.sin(angle)
-      const x2=cx+(r+14)*Math.cos(angle),y2=cy+(r+14)*Math.sin(angle)
-      ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.strokeStyle='rgba(224,244,255,0.12)';ctx.lineWidth=1;ctx.stroke()
-      ctx.fillStyle='rgba(224,244,255,0.3)';ctx.font='9px Inter';ctx.textAlign='center'
-      ctx.fillText(i*10+'%',cx+(r+28)*Math.cos(angle),cy+(r+28)*Math.sin(angle)+3)
-    }
-  },[displayStress])
+  const [alertFilter, setAlertFilter] = useState('open')
+  const color = displayStress>=90?'#ff4444':displayStress>=75?'#ff8800':displayStress>=50?'#ffaa00':'#00ff88'
+  const statusText = displayStress>=90?'CRITICAL — Reduce load immediately':displayStress>=75?'HIGH STRESS — Monitor closely':displayStress>=50?'ELEVATED — Normal operations':'NOMINAL — Grid stable'
+  const safeAlerts = (Array.isArray(alerts) ? alerts : []).filter((a) => a && typeof a === 'object')
+  const visibleAlerts = safeAlerts.filter((a) => {
+    const status = a.status || 'open'
+    return alertFilter === 'all' ? true : status === alertFilter
+  })
 
   const stressData=[22,18,15,14,18,32,45,58,65,70,74,72,68,65,70,72,75,80,85,82,78,68,55,40]
+  const gaugeStart = -135
+  const gaugeRange = 270
 
   return (
     <div style={{padding:16}}>
@@ -642,35 +690,126 @@ function PageStress() {
         <div>
           <Panel style={{padding:20,textAlign:'center',marginBottom:12}}>
             <div style={{fontSize:9,letterSpacing:2,color:'rgba(224,244,255,0.4)',marginBottom:8}}>CURRENT GRID STRESS LEVEL</div>
-            <canvas ref={canvasRef} style={{maxWidth:320,width:'100%',height:200}}/>
+            <div style={{display:'flex',justifyContent:'center'}}>
+              <svg viewBox="0 0 320 220" style={{maxWidth:320,width:'100%',height:200,overflow:'visible'}}>
+                <path d={describeArc(160, 165, 105, gaugeStart, gaugeStart + gaugeRange)} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="20" strokeLinecap="round" />
+                {[
+                  [0, 50, '#00ff88'],
+                  [50, 75, '#ffaa00'],
+                  [75, 90, '#ff8800'],
+                  [90, 100, '#ff4444'],
+                ].map(([start, end, segmentColor]) => {
+                  if (start >= displayStress) return null
+                  const segmentEnd = Math.min(end, displayStress)
+                  return (
+                    <path
+                      key={`${start}-${end}`}
+                      d={describeArc(160, 165, 105, gaugeStart + (start / 100) * gaugeRange, gaugeStart + (segmentEnd / 100) * gaugeRange)}
+                      fill="none"
+                      stroke={segmentColor}
+                      strokeWidth="20"
+                      strokeLinecap="round"
+                    />
+                  )
+                })}
+                {Array.from({ length: 11 }, (_, i) => {
+                  const angle = gaugeStart + (i / 10) * gaugeRange
+                  const inner = polarToCartesian(160, 165, 88, angle)
+                  const outer = polarToCartesian(160, 165, 122, angle)
+                  const labelPoint = polarToCartesian(160, 165, 138, angle)
+                  return (
+                    <g key={i}>
+                      <line x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="rgba(224,244,255,0.16)" strokeWidth="1.5" />
+                      <text x={labelPoint.x} y={labelPoint.y + 4} textAnchor="middle" fontSize="9" fill="rgba(224,244,255,0.36)">
+                        {i * 10}%
+                      </text>
+                    </g>
+                  )
+                })}
+              </svg>
+            </div>
             <div style={{fontFamily:'Orbitron,monospace',fontSize:40,fontWeight:900,marginTop:-10,color:color,textShadow:`0 0 20px ${color}66`,transition:'color 0.6s'}}>{displayStress}%</div>
             <div style={{fontSize:11,letterSpacing:1,marginTop:4,color,transition:'color 0.6s'}}>{statusText}</div>
             <input type="range" min={0} max={100} value={simStress} onChange={e=>setSimStress(parseInt(e.target.value))} style={{width:'70%',marginTop:16,accentColor:'#00d4ff'}}/>
             <div style={{fontSize:9,color:'rgba(224,244,255,0.3)',marginTop:4}}>Simulate grid load →</div>
-            {gridPulse&&<div style={{marginTop:8,fontSize:10,color:'rgba(224,244,255,0.5)'}}>Live: {gridPulse.active_anomalies} active anomalies · Peak: HH-{String(gridPulse.peak_household_id).padStart(2,'0')}</div>}
+            {safeGridPulse && <div style={{marginTop:8,fontSize:10,color:'rgba(224,244,255,0.5)'}}>Live: {safeGridPulse.active_anomalies} active anomalies · Peak: HH-{String(safeGridPulse.peak_household_id).padStart(2,'0')}</div>}
           </Panel>
           <Panel style={{padding:14}}>
             <ST>24H Stress Trend</ST>
-            <div style={{height:100}}>
-              <Line data={{labels:Array.from({length:24},(_,i)=>`${i}h`),datasets:[{data:stressData,segment:{borderColor:ctx=>ctx.p1.parsed.y>=90?'#ff4444':ctx.p1.parsed.y>=75?'#ff8800':ctx.p1.parsed.y>=50?'#ffaa00':'#00ff88'},fill:true,backgroundColor:'rgba(0,212,255,0.05)',tension:0.4,pointRadius:2,borderWidth:2}]}} options={{...CD,scales:{x:{...CD.scales.x,ticks:{...CD.scales.x.ticks,maxTicksLimit:8}},y:{...CD.scales.y,min:0,max:100,ticks:{...CD.scales.y.ticks,callback:v=>v+'%'}}}}}/>
+            <div style={{height:100,display:'grid',gridTemplateColumns:'repeat(24,minmax(0,1fr))',gap:4,alignItems:'end'}}>
+              {stressData.map((value, index) => {
+                const barColor = value >= 90 ? '#ff4444' : value >= 75 ? '#ff8800' : value >= 50 ? '#ffaa00' : '#00ff88'
+                return (
+                  <div key={`${index}-${value}`} style={{display:'flex',flexDirection:'column',justifyContent:'flex-end',alignItems:'center',height:'100%'}}>
+                    <div title={`${index}:00 - ${value}%`} style={{width:'100%',height:`${Math.max(8, value)}%`,borderRadius:'4px 4px 0 0',background:`linear-gradient(180deg,${barColor},${barColor}88)`,boxShadow:`0 0 12px ${barColor}22`,transition:'height 0.3s ease'}} />
+                    <div style={{fontSize:8,color:index % 6 === 0 ? 'rgba(224,244,255,0.45)' : 'transparent',marginTop:4}}>{index}h</div>
+                  </div>
+                )
+              })}
             </div>
           </Panel>
         </div>
 
         <Panel style={{display:'flex',flexDirection:'column',overflow:'hidden'}}>
-          <div style={{padding:'12px 14px',borderBottom:'1px solid rgba(0,212,255,0.15)',fontFamily:'Orbitron,monospace',fontSize:9,letterSpacing:1.5,color:'#00ffcc'}}>⚡ LIVE ALERT FEED</div>
+          <div style={{padding:'12px 14px',borderBottom:'1px solid rgba(0,212,255,0.15)'}}>
+            <div style={{fontFamily:'Orbitron,monospace',fontSize:9,letterSpacing:1.5,color:'#00ffcc',marginBottom:8}}>⚡ LIVE ALERT FEED</div>
+            <div style={{display:'flex',gap:6}}>
+              {[
+                ['open', 'Open'],
+                ['acknowledged', 'Ack'],
+                ['resolved', 'Resolved'],
+                ['all', 'All'],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setAlertFilter(key)}
+                  style={{
+                    fontSize: 8,
+                    padding: '2px 7px',
+                    borderRadius: 3,
+                    cursor: 'pointer',
+                    background: alertFilter === key ? 'rgba(0,212,255,0.16)' : 'transparent',
+                    border: `1px solid ${alertFilter === key ? '#00d4ff' : 'rgba(0,212,255,0.2)'}`,
+                    color: alertFilter === key ? '#00d4ff' : 'rgba(224,244,255,0.5)',
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div style={{overflowY:'auto',flex:1}}>
-            {alerts.map(a=>{
-              const c=a.severity==='critical'?'#ff4444':a.severity==='warning'?'#ffaa00':'#00d4ff'
+            {visibleAlerts.map(a=>{
+              const severity = a.severity || 'info'
+              const status = a.status || 'open'
+              const c=severity==='critical'?'#ff4444':severity==='warning'?'#ffaa00':'#00d4ff'
+              const statusColor = status === 'resolved' ? '#00ff88' : status === 'acknowledged' ? '#00d4ff' : '#ff8800'
               return (
-                <div key={a.id} style={{display:'flex',gap:10,padding:'10px 12px',borderBottom:'1px solid rgba(0,212,255,0.05)'}}>
+                <div key={a.id || `${a.hh || 'HH'}-${a.time || 'now'}`} style={{display:'flex',gap:10,padding:'10px 12px',borderBottom:'1px solid rgba(0,212,255,0.05)',opacity:status==='resolved'?0.7:1}}>
                   <div style={{width:6,height:6,borderRadius:'50%',background:c,boxShadow:`0 0 4px ${c}`,marginTop:3,flexShrink:0}}/>
-                  <div>
+                  <div style={{flex:1}}>
                     <div style={{display:'flex',justifyContent:'space-between',marginBottom:2}}>
-                      <span style={{fontSize:9,fontWeight:600,color:c}}>{a.type} · {a.hh}</span>
-                      <span style={{fontSize:9,color:'rgba(224,244,255,0.3)'}}>{a.time}</span>
+                      <span style={{fontSize:9,fontWeight:600,color:c,display:'flex',alignItems:'center',gap:6}}>
+                        {a.type || 'ALERT'} · {a.hh || 'UNKNOWN'}
+                        <span style={{fontSize:8,padding:'1px 6px',borderRadius:3,background:`${statusColor}22`,border:`1px solid ${statusColor}55`,color:statusColor,textTransform:'uppercase'}}>{status}</span>
+                      </span>
+                      <span style={{fontSize:9,color:'rgba(224,244,255,0.3)'}}>{a.time || '--:--'}</span>
                     </div>
-                    <div style={{fontSize:10,color:'rgba(224,244,255,0.7)'}}>{a.message}</div>
+                    <div style={{fontSize:10,color:'rgba(224,244,255,0.7)'}}>{a.message || 'No message'}</div>
+                    <div style={{display:'flex',gap:6,marginTop:6}}>
+                      {status === 'open' && (
+                        <>
+                          <button onClick={() => a.id && acknowledgeAlert(a.id, 'operator')} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(0,212,255,0.14)',border:'1px solid rgba(0,212,255,0.35)',color:'#00d4ff',opacity:a.id?1:0.5}}>Acknowledge</button>
+                          <button onClick={() => a.id && resolveAlert(a.id, 'operator')} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(0,255,136,0.14)',border:'1px solid rgba(0,255,136,0.35)',color:'#00ff88',opacity:a.id?1:0.5}}>Resolve</button>
+                        </>
+                      )}
+                      {status === 'acknowledged' && (
+                        <button onClick={() => a.id && resolveAlert(a.id, 'operator')} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(0,255,136,0.14)',border:'1px solid rgba(0,255,136,0.35)',color:'#00ff88',opacity:a.id?1:0.5}}>Resolve</button>
+                      )}
+                      {status === 'resolved' && (
+                        <button onClick={() => a.id && reopenAlert(a.id)} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(255,170,0,0.12)',border:'1px solid rgba(255,170,0,0.35)',color:'#ffaa00',opacity:a.id?1:0.5}}>Reopen</button>
+                      )}
+                    </div>
                   </div>
                 </div>
               )
@@ -688,9 +827,9 @@ const NAV_ITEMS = [
   {page:'analytics',label:'ANALYTICS',key:'3'},{page:'heatmap',label:'HEATMAP',key:'4'},
   {page:'comparison',label:'COMPARE',key:'5'},{page:'detail',label:'HOUSEHOLD',key:'6'},
   {page:'efficiency',label:'EFFICIENCY',key:'7'},{page:'stress',label:'GRID STRESS',key:'8'},
-  {page:'globe',label:'🌍 GLOBE',key:''},
-  {page:'leaderboard',label:'🏆 LEADERBOARD',key:''},
-  {page:'challenges',label:'🎯 CHALLENGES',key:''},
+  {page:'globe',label:'🌍 GLOBE',key:'9'},
+  {page:'leaderboard',label:'🏆 RANK',key:'0'},
+  {page:'challenges',label:'🎯 QUESTS',key:'-'},
 ]
 
 const PAGE_MAP = {
@@ -704,7 +843,7 @@ const PAGE_MAP = {
 export default function App() {
   const {
     currentPage, setPage, pageTransition,
-    kpis, wsConnected, lastWsUpdate,
+    kpis, alerts, setKpis, sanitizeAlerts, wsConnected, lastWsUpdate,
     theme, toggleTheme,
     demoMode, toggleDemoMode,
     settings,
@@ -715,16 +854,29 @@ export default function App() {
 
   const PageComponent = PAGE_MAP[currentPage] || PageHero
   const isDark = theme === 'dark'
+  const safeKpis = normalizeKpis(kpis)
+  const visualSettings = normalizeVisualSettings(settings)
 
   // Keyboard shortcuts
   useEffect(() => {
     function onKey(e) {
       if (e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT') return
-      const n = parseInt(e.key)
-      if (n>=1&&n<=8) setPage(PAGES[n-1])
-      if (e.key==='9') setPage('profile')
+      
+      const key = e.key
+      if (key === '1') setPage('hero')
+      if (key === '2') setPage('city')
+      if (key === '3') setPage('analytics')
+      if (key === '4') setPage('heatmap')
+      if (key === '5') setPage('comparison')
+      if (key === '6') setPage('detail')
+      if (key === '7') setPage('efficiency')
+      if (key === '8') setPage('stress')
+      if (key === '9') setPage('globe')
+      if (key === '0') setPage('leaderboard')
+      if (key === '-') setPage('challenges')
+      if (key === '=') setPage('profile')
+      
       if (e.key.toLowerCase()==='d') toggleDemoMode()
-      if (e.key==='Escape') {}
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -743,13 +895,24 @@ export default function App() {
   ` : ''
 
   // Format live ticker
-  const liveKwh = kpis.total_kwh.toFixed(1)
-  const prevKwhRef = useRef(kpis.total_kwh)
+  const liveKwh = safeKpis.total_kwh.toFixed(1)
+  const prevKwhRef = useRef(safeKpis.total_kwh)
   const [kwhDir, setKwhDir] = useState('▲')
   useEffect(() => {
-    setKwhDir(kpis.total_kwh >= prevKwhRef.current ? '▲' : '▼')
-    prevKwhRef.current = kpis.total_kwh
-  }, [kpis.total_kwh])
+    sanitizeAlerts()
+  }, [sanitizeAlerts])
+
+  useEffect(() => {
+    const activeCount = (Array.isArray(alerts) ? alerts : []).filter((a) => a && a.status !== 'resolved').length
+    if (activeCount !== safeKpis.active_alerts) {
+      setKpis({ ...safeKpis, active_alerts: activeCount })
+    }
+  }, [alerts, safeKpis, setKpis])
+
+  useEffect(() => {
+    setKwhDir(safeKpis.total_kwh >= prevKwhRef.current ? '▲' : '▼')
+    prevKwhRef.current = safeKpis.total_kwh
+  }, [safeKpis.total_kwh])
 
   return (
     <div style={{ background: isDark?'#050a14':'#f0f4ff', minHeight:'100vh', color: isDark?'#e0f4ff':'#0a0a1a', fontFamily:'Inter,sans-serif', position:'relative', transition:'background 0.3s, color 0.3s' }}>
@@ -758,15 +921,15 @@ export default function App() {
       <div style={{position:'fixed',top:0,left:0,right:0,bottom:0,backgroundImage:'linear-gradient(rgba(0,212,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(0,212,255,0.04) 1px,transparent 1px)',backgroundSize:'40px 40px',pointerEvents:'none',zIndex:0,opacity:isDark?1:0.3}}/>
 
       {/* Scanline CRT overlay */}
-      {settings.visual.scanlines && (
+      {visualSettings.scanlines && (
         <div style={{position:'fixed',top:0,left:0,width:'100vw',height:'100vh',background:'repeating-linear-gradient(0deg,rgba(0,0,0,0.03) 0px,rgba(0,0,0,0.03) 1px,transparent 1px,transparent 2px)',pointerEvents:'none',zIndex:9996,animation:'scanline 8s linear infinite',opacity:isDark?1:0.3}}/>
       )}
 
       {/* Ambient floating particles */}
-      {!settings.visual.reducedMotion && <AmbientParticles speed={settings.visual.particleSpeed}/>}
+      {!visualSettings.reducedMotion && <AmbientParticles speed={visualSettings.particleSpeed}/>}
 
       {/* Page transition wipe */}
-      {pageTransition && !settings.visual.reducedMotion && (
+      {pageTransition && !visualSettings.reducedMotion && (
         <div style={{position:'fixed',inset:0,zIndex:9995,pointerEvents:'none',background:'linear-gradient(90deg,transparent,rgba(0,212,255,0.12),transparent)',animation:'electricWipe 0.45s ease forwards'}}/>
       )}
 
@@ -811,7 +974,7 @@ export default function App() {
         <NotificationBell/>
 
         {/* Profile avatar */}
-        <button onClick={()=>setPage('profile')} title="Profile & Settings [9]" style={{width:28,height:28,borderRadius:'50%',background:currentPage==='profile'?'rgba(0,212,255,0.25)':'rgba(0,212,255,0.1)',border:`1px solid ${currentPage==='profile'?'#00d4ff':'rgba(0,212,255,0.3)'}`,color:'#00d4ff',fontSize:10,fontFamily:'Orbitron,monospace',fontWeight:700,cursor:'pointer',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <button onClick={()=>setPage('profile')} title="Profile & Settings [=]" style={{width:28,height:28,borderRadius:'50%',background:currentPage==='profile'?'rgba(0,212,255,0.25)':'rgba(0,212,255,0.1)',border:`1px solid ${currentPage==='profile'?'#00d4ff':'rgba(0,212,255,0.3)'}`,color:'#00d4ff',fontSize:10,fontFamily:'Orbitron,monospace',fontWeight:700,cursor:'pointer',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
           GA
         </button>
       </nav>

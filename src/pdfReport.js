@@ -4,47 +4,34 @@
  * Includes Claude-powered AI summary paragraph.
  */
 
-const HOUSEHOLDS = [
-  { id:'HH-01', name:'Sharma Residence', type:'Residential', zone:'North', city:'Delhi',     avgKwh:42.9, effScore:75, tariff:'Standard', solar:false },
-  { id:'HH-02', name:'Kapoor Apartment', type:'Residential', zone:'North', city:'Delhi',     avgKwh:49.0, effScore:53, tariff:'Standard', solar:false },
-  { id:'HH-03', name:'Gupta Villa',      type:'Residential', zone:'North', city:'Delhi',     avgKwh:60.0, effScore:57, tariff:'Green',    solar:true  },
-  { id:'HH-04', name:'Mehta House',      type:'Residential', zone:'West',  city:'Mumbai',    avgKwh:48.7, effScore:72, tariff:'Green',    solar:true  },
-  { id:'HH-05', name:'Patel Flat',       type:'Residential', zone:'West',  city:'Mumbai',    avgKwh:51.0, effScore:69, tariff:'Standard', solar:false },
-  { id:'HH-06', name:'Malhotra Villa',   type:'Residential', zone:'West',  city:'Mumbai',    avgKwh:49.4, effScore:66, tariff:'Standard', solar:false },
-  { id:'HH-07', name:'Iyer Residence',   type:'Residential', zone:'South', city:'Chennai',   avgKwh:57.8, effScore:69, tariff:'Green',    solar:true  },
-  { id:'HH-08', name:'Rajan Apartment',  type:'Residential', zone:'South', city:'Chennai',   avgKwh:51.2, effScore:72, tariff:'Standard', solar:false },
-  { id:'HH-09', name:'Suresh Villa',     type:'Residential', zone:'South', city:'Chennai',   avgKwh:47.4, effScore:71, tariff:'Standard', solar:false },
-  { id:'HH-10', name:'Reddy House',      type:'Residential', zone:'South', city:'Bangalore', avgKwh:41.7, effScore:74, tariff:'Green',    solar:true  },
-  { id:'HH-11', name:'Nair Apartment',   type:'Residential', zone:'South', city:'Bangalore', avgKwh:48.5, effScore:77, tariff:'Standard', solar:false },
-  { id:'HH-12', name:'Krishnan Villa',   type:'Residential', zone:'South', city:'Bangalore', avgKwh:54.2, effScore:70, tariff:'Standard', solar:false },
-  { id:'HH-13', name:'Rao Residence',    type:'Residential', zone:'East',  city:'Hyderabad', avgKwh:39.6, effScore:84, tariff:'Green',    solar:true  },
-  { id:'HH-14', name:'Kumar Apartment',  type:'Residential', zone:'East',  city:'Hyderabad', avgKwh:55.3, effScore:62, tariff:'Standard', solar:false },
-  { id:'HH-15', name:'Venkat Villa',     type:'Residential', zone:'East',  city:'Hyderabad', avgKwh:37.6, effScore:73, tariff:'Standard', solar:false },
-]
+import { HOUSEHOLDS } from './data/households'
+import { TARIFF_RATES } from './constants'
 
 function sr(s, i) { return Math.abs(Math.sin(s*9301+i*49297+233995))*0.5+0.5 }
 
 async function fetchAISummary(hh, period, avgComparison) {
   const key = import.meta.env.VITE_CLAUDE_API_KEY
-  if (!key) return `${hh.name} (${hh.type}, ${hh.zone} Zone) consumed approximately ${(hh.avgKwh*24*30).toFixed(0)} kWh over the ${period}-day period, ${avgComparison}% ${avgComparison > 0 ? 'above' : 'below'} zone average. Efficiency score stands at ${hh.effScore}/100. Recommended action: ${hh.effScore < 60 ? 'schedule an energy audit and consider LED lighting upgrades' : 'maintain current practices and consider solar if not already installed'}.`
+  const simulated = `${hh.name} shows a ${hh.effScore > 70 ? 'commendable' : 'concerning'} efficiency profile in the ${hh.zone} zone. Total consumption of ${(hh.avgKwh*24*30).toFixed(0)} kWh is ${Math.abs(avgComparison)}% ${avgComparison > 0 ? 'above' : 'below'} the regional baseline. We recommend ${hh.solar ? 'optimizing battery storage cycles' : 'investing in rooftop solar'} to further reduce peak-hour grid reliance and lower estimated monthly costs of ₹${(hh.avgKwh*24*30*5.5).toFixed(0)}.`
+
+  if (!key || key === '') return simulated
 
   try {
     const resp = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
         model: 'claude-sonnet-4-20250514',
         max_tokens: 200,
         messages: [{
           role: 'user',
-          content: `Write a 3-sentence executive summary for an energy report. Household: ${hh.name} (${hh.type}, ${hh.zone} Zone, Hyderabad). Stats: ${(hh.avgKwh*24*30).toFixed(0)} kWh consumed, efficiency score ${hh.effScore}/100, tariff plan ${hh.tariff}, solar: ${hh.solar}. Keep it professional and end with one actionable recommendation.`
+          content: `Write a 3-sentence executive summary for an energy report. Household: ${hh.name} (${hh.type}, ${hh.zone} Zone, ${hh.city}). Stats: ${(hh.avgKwh*24*30).toFixed(0)} kWh consumed, efficiency score ${hh.effScore}/100, tariff plan ${hh.tariff}, solar: ${hh.solar}. Keep it professional and end with one actionable recommendation.`
         }]
       })
     })
     const data = await resp.json()
-    return data.content?.[0]?.text || ''
+    return data.content?.[0]?.text || simulated
   } catch {
-    return `${hh.name} consumed ${(hh.avgKwh*24*30).toFixed(0)} kWh during the period. Efficiency score: ${hh.effScore}/100. Recommendation: ${hh.effScore < 60 ? 'Consider an energy audit' : 'Maintain current practices'}.`
+    return simulated
   }
 }
 
@@ -348,8 +335,7 @@ async function _doGenerate(hhIdx, onProgress) {
   setRgb(TEAL); doc.setFontSize(10); doc.setFont('helvetica', 'bold')
   doc.text('TARIFF & BILL ANALYSIS', 15, 14)
 
-  const tariffRates = { Standard:5.5, Commercial:6.5, Industrial:7.5, Green:4.5, Agricultural:4.0 }
-  const currentRate = tariffRates[hh.tariff] || 5.5
+  const currentRate = TARIFF_RATES[hh.tariff] || TARIFF_RATES.Standard
   const currentBill = hh.avgKwh * 24 * 30 * currentRate
   const plans = [
     { plan:'Standard', rate:5.5, bill: hh.avgKwh*24*30*5.5 },

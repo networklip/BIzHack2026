@@ -1,8 +1,8 @@
-import { defineConfig } from 'vite'
+import { defineConfig, splitVendorChunkPlugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), splitVendorChunkPlugin()],
   server: {
     host: '0.0.0.0',
     port: 3000,
@@ -15,19 +15,7 @@ export default defineConfig({
     }
   },
   build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          // Vendor chunks — keep each < 500KB
-          'vendor-react':  ['react', 'react-dom'],
-          'vendor-three':  ['three', '@react-three/fiber', '@react-three/drei', '@react-three/postprocessing'],
-          'vendor-charts': ['chart.js', 'react-chartjs-2', 'recharts'],
-          'vendor-framer': ['framer-motion'],
-          'vendor-query':  ['@tanstack/react-query', 'zustand', 'axios'],
-        },
-      },
-    },
-    chunkSizeWarningLimit: 500,
+    chunkSizeWarningLimit: 900,
     sourcemap: false,
   },
   optimizeDeps: {

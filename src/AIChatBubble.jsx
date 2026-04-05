@@ -56,7 +56,7 @@ function simulateAIResponse(text, context) {
     return '{ "action": "navigate", "target": "page2", "response": "Opening City Dashboard." }'
   }
   if (t.includes('globe')) {
-    return '{ "action": "navigate", "target": "page9", "response": "Launching India 3D Globe." }'
+    return '{ "action": "navigate", "target": "page9", "response": "Launching the Global Grid Globe." }'
   }
   if (t.includes('leaderboard') || t.includes('rank')) {
     return '{ "action": "navigate", "target": "page10", "response": "Opening Efficiency Leaderboard." }'
@@ -99,7 +99,7 @@ RULES:
 8. If grid stress > 75%, proactively warn about it
 9. For navigation commands like "go to heatmap", "show city dashboard", "open stress monitor", "show globe", "open leaderboard", "show challenges" — ALWAYS return JSON action
 10. V3 knowledge:
-   - Globe (page9): India 3D globe with 8 city nodes — Delhi, Mumbai, Chennai, Bangalore, Hyderabad, Kolkata, Pune, Ahmedabad. Highest grid load is typically Mumbai or Delhi.
+   - Globe (page9): Global 3D globe with full-world land coverage and highlighted metro demand nodes. Highest grid load is typically Mumbai, Tokyo, or New York.
    - Leaderboard (page10): use it for latest efficiency ranking and score drilldown.
    - Challenges (page11): 5 active challenges — Peak Hour Pledge (62%), Zero Anomaly Week (46%), Carbon Crunch (78%), Efficiency Sprint (90%), Off-Peak Champion (74%)`
 }

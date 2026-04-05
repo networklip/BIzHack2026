@@ -1,19 +1,28 @@
 /**
  * GridPulse V3 — Main Application Entry
  * 11 pages · Live WebSocket · Notifications · Demo Mode · PDF Reports
- * AI Insights · Theme System · Settings · India 3D Globe · Leaderboard · Challenges
+ * AI Insights · Theme System · Settings · Global Grid Globe · Leaderboard · Challenges
  */
 import { useEffect, useRef, useState, lazy, Suspense, memo } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { useGridStore } from './store'
 import { useLiveData } from './hooks/useLiveData'
+import { useAdaptiveQuality } from './hooks/useAdaptiveQuality'
+import { useViewport } from './hooks/useViewport'
+import { PAGE_ROUTE_MAP, pageToPath, pathToPage } from './store/navigation'
 import AIChatBubble from './AIChatBubble'
 import { NotificationBell } from './NotificationCenter'
 import { DemoModeTour } from './DemoMode'
 import { PDFProgressOverlay, usePDFReport } from './PDFOverlay'
+import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary, Skeleton } from './components/ErrorBoundary'
+import { OnboardingOverlay } from './components/OnboardingOverlay'
+import { OperatorBriefing } from './components/OperatorBriefing'
+import { TimelineControlBar } from './components/TimelineControlBar'
 import { ToastContainer } from './hooks/useToast'
 import { PARTICLE_CAPS, TARIFF_RATES } from './constants'
 import { HOUSEHOLDS as HH } from './data/households'
+import { CITY_BLUEPRINTS } from './data/globeWorldData'
 import { Line, Bar, Doughnut, Bubble } from 'react-chartjs-2'
 import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement,
@@ -48,6 +57,8 @@ const CD = {
 
 const DEFAULT_KPIS = { total_kwh: 847.3, active_alerts: 0, avg_efficiency: 58.4, grid_stress: 68, carbon_kg: 694 }
 const DEFAULT_VISUAL_SETTINGS = { bloomIntensity: 1.5, particleSpeed: 1.0, scanlines: true, reducedMotion: false }
+const FILTER_ZONE_OPTIONS = new Set(['all', 'North', 'South', 'East', 'West'])
+const FILTER_TYPE_OPTIONS = new Set(['all', 'Residential', 'Commercial', 'Industrial', 'residential', 'commercial', 'industrial'])
 
 function toFiniteNumber(value, fallback = 0) {
   const numeric = typeof value === 'number' ? value : Number(value)
@@ -85,6 +96,13 @@ function normalizeVisualSettings(settings) {
     particleSpeed: toFiniteNumber(visual.particleSpeed, DEFAULT_VISUAL_SETTINGS.particleSpeed),
     bloomIntensity: toFiniteNumber(visual.bloomIntensity, DEFAULT_VISUAL_SETTINGS.bloomIntensity),
   }
+}
+
+function getIstHour() {
+  return parseInt(
+    new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }),
+    10
+  )
 }
 
 function polarToCartesian(cx, cy, radius, angleDeg) {
@@ -135,12 +153,12 @@ function Panel({ children, style={} }) {
 
 
 // ─── Ambient particles ────────────────────────────────────────────────────────
-const AmbientParticles = memo(function AmbientParticles({ speed=1 }) {
+const AmbientParticles = memo(function AmbientParticles({ speed=1, count=PARTICLE_CAPS.ambient }) {
   const ref = useRef()
   useEffect(() => {
     const c=ref.current; if(!c)return
     const ctx=c.getContext('2d')
-    const COUNT = PARTICLE_CAPS.ambient
+    const COUNT = count
     const pts=Array.from({length:COUNT},()=>({x:Math.random()*window.innerWidth,y:Math.random()*window.innerHeight,vx:(Math.random()-0.5)*0.25*speed,vy:(Math.random()-0.5)*0.25*speed,r:Math.random()*1.5+0.5,o:Math.random()*0.07+0.02}))
     let frame
     const draw=()=>{
@@ -151,12 +169,13 @@ const AmbientParticles = memo(function AmbientParticles({ speed=1 }) {
     }
     draw()
     return ()=>cancelAnimationFrame(frame)
-  },[speed])
+  },[count, speed])
   return <canvas ref={ref} style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:1,width:'100%',height:'100%'}}/>
 })
 
 // ─── PAGE 1: Hero ─────────────────────────────────────────────────────────────
 function PageHero() {
+  const { isMobile, isTablet } = useViewport()
   const { kpis, alerts, setPage } = useGridStore()
   const safeKpis = normalizeKpis(kpis)
   const householdCount = HH.length
@@ -170,15 +189,15 @@ function PageHero() {
           <div key={i} style={{position:'absolute',width:r,height:r,borderRadius:'50%',border:`1px solid rgba(0,212,255,${0.07-i*0.01})`,animation:`spin ${18+i*7}s linear infinite`,animationDirection:i%2?'reverse':'normal'}}/>
         ))}
         <div style={{position:'relative',zIndex:2}}>
-          <div style={{fontSize:9,letterSpacing:3,color:'#00ffcc',marginBottom:12,fontWeight:600}}>SMART ELECTRICITY ANALYTICS · HYDERABAD</div>
-          <div style={{fontFamily:'Orbitron,monospace',fontSize:38,fontWeight:900,letterSpacing:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>
+          <div style={{fontSize:9,letterSpacing:3,color:'#00ffcc',marginBottom:12,fontWeight:600}}>GLOBAL GRID INTELLIGENCE · LIVE OPERATIONS</div>
+          <div style={{fontFamily:'Orbitron,monospace',fontSize:isMobile?30:38,fontWeight:900,letterSpacing:isMobile?4:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>
           <div style={{fontSize:13,color:'rgba(224,244,255,0.55)',letterSpacing:2,marginBottom:36}}>See the energy your meters never showed you</div>
           <div style={{display:'flex',gap:32,justifyContent:'center',flexWrap:'wrap',marginBottom:32}}>
             {[[String(householdCount),'Households','#00d4ff'],[hourlyReadings.toLocaleString('en-IN'),'Hourly Readings','#00ffcc'],[anomalyRate,'Anomaly Rate','#ffaa00'],['5','AI/ML Models','#00ff88']].map(([n,l,c])=>(
               <div key={l}><div style={{fontFamily:'Orbitron,monospace',fontSize:26,fontWeight:700,color:c,textShadow:`0 0 12px ${c}66`}}>{n}</div><div style={{fontSize:9,letterSpacing:1.5,color:'rgba(224,244,255,0.45)'}}>{l}</div></div>
             ))}
           </div>
-          <div style={{display:'flex',gap:12,justifyContent:'center'}}>
+          <div style={{display:'flex',gap:12,justifyContent:'center',flexWrap:'wrap'}}>
             {[['⚡ LAUNCH DASHBOARD','city','#00d4ff'],['VIEW ANALYTICS','analytics','#00ffcc']].map(([t,p,c])=>(
               <button key={p} onClick={()=>setPage(p)} style={{background:`linear-gradient(135deg,${c}22,${c}0d)`,border:`1px solid ${c}`,color:c,fontFamily:'Orbitron,monospace',fontSize:10,fontWeight:700,letterSpacing:2,padding:'11px 28px',borderRadius:4,cursor:'pointer',transition:'all 0.3s',textTransform:'uppercase'}}
                 onMouseEnter={e=>{e.currentTarget.style.boxShadow=`0 0 20px ${c}44`;e.currentTarget.style.transform='translateY(-2px)'}}
@@ -188,7 +207,7 @@ function PageHero() {
           </div>
         </div>
       </div>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginTop:8}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginTop:8}}>
         <Stat label="Total Consumption" value={`${safeKpis.total_kwh}`} unit="kWh today" live />
         <Stat label="Grid Stress" value={`${Math.round(safeKpis.grid_stress)}%`} unit="Current load" color="#ffaa00" live />
         <Stat label="Active Alerts" value={activeAlerts} unit="Requires attention" color="#ff4444" live />
@@ -201,8 +220,11 @@ function PageHero() {
 
 // ─── PAGE 2: City ─────────────────────────────────────────────────────────────
 function PageCity() {
-  const { filters, setFilter, wsConnected, gridPulse, getLiveKwh } = useGridStore()
+  const { isTablet } = useViewport()
+  const { filters, setFilter, setTimelineMode, setTimelineHour, wsConnected, gridPulse, getLiveKwh, focusedCityId } = useGridStore()
   const safeGridPulse = normalizeGridPulse(gridPulse)
+
+  const cityName = focusedCityId ? (CITY_BLUEPRINTS.find(c => c.id === focusedCityId)?.name || 'CITY').toUpperCase() : 'CITY'
 
   const hotHH = HH.reduce((best,hh,i)=>{
     const k=getLiveKwh(i+1)||hh.avgKwh
@@ -221,12 +243,12 @@ function PageCity() {
 
   return (
     <div style={{padding:16}}>
-      <ST>City Dashboard — Smart Meter Network</ST>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 270px',gap:12}}>
+      <ST>{cityName} Dashboard — Smart Meter Network</ST>
+      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 270px',gap:12}}>
         <Panel style={{padding:14}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10,flexWrap:'wrap',gap:6}}>
             <div style={{display:'flex',alignItems:'center',gap:10}}>
-              <div style={{fontSize:10,color:'rgba(224,244,255,0.5)'}}>CITY VIEW — <span style={{color:'#00ffcc'}}>{String(filters.hour).padStart(2,'0')}:00 IST</span></div>
+              <div style={{fontSize:10,color:'rgba(224,244,255,0.5)'}}>{cityName} VIEW — <span style={{color:'#00ffcc'}}>{String(filters.hour).padStart(2,'0')}:00 IST</span></div>
               {/* LIVE badge */}
               <div style={{display:'flex',alignItems:'center',gap:4,fontSize:8,fontWeight:700,letterSpacing:1,padding:'2px 7px',borderRadius:3,background:wsConnected?'rgba(0,255,136,0.15)':'rgba(100,100,100,0.15)',border:`1px solid ${wsConnected?'#00ff88':'#666'}`,color:wsConnected?'#00ff88':'#888'}}>
                 <span style={{width:5,height:5,borderRadius:'50%',background:wsConnected?'#00ff88':'#666',animation:wsConnected?'wsLivePulse 1.5s ease-in-out infinite':undefined,display:'inline-block'}}/>
@@ -246,7 +268,17 @@ function PageCity() {
             <div style={{display:'flex',justifyContent:'space-between',fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:4}}>
               {['0:00','6:00','12:00','18:00','24:00'].map(t=><span key={t}>{t}</span>)}
             </div>
-            <input type="range" min={0} max={23} value={filters.hour} onChange={e=>setFilter('hour',parseInt(e.target.value))} style={{width:'100%',accentColor:'#00d4ff'}}/>
+            <input
+              type="range"
+              min={0}
+              max={23}
+              value={filters.hour}
+              onChange={e => {
+                setTimelineMode('replay')
+                setTimelineHour(parseInt(e.target.value, 10))
+              }}
+              style={{width:'100%',accentColor:'#00d4ff'}}
+            />
           </div>
         </Panel>
 
@@ -293,6 +325,7 @@ function PageCity() {
 
 // ─── PAGE 3: Analytics ────────────────────────────────────────────────────────
 function PageAnalytics() {
+  const { isMobile, isTablet } = useViewport()
   const hours=Array.from({length:24},(_,i)=>`${i}h`)
   let actual=[],forecast=[],upper=[],lower=[]
   for(let i=0;i<24;i++){
@@ -326,7 +359,7 @@ function PageAnalytics() {
             ))}
           </div>
         </div>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,alignSelf:'center'}}>
+        <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'1fr 1fr',gap:8,alignSelf:'center',width:isTablet?'100%':'auto'}}>
           {[['94.2%','Overall AI Accuracy','#00ff88'],['1,080','Anomalies Caught (60 days)','#ff4444'],['7.8%','Forecast Error Rate','#ffaa00'],['₹38','Avg Bill Estimate Error','#00d4ff']].map(([v,l,c])=>(
             <div key={l} style={{textAlign:'center',background:'rgba(0,0,0,0.2)',borderRadius:6,padding:'8px 12px'}}>
               <div style={{fontFamily:'Orbitron,monospace',fontSize:18,fontWeight:700,color:c}}>{v}</div>
@@ -336,14 +369,14 @@ function PageAnalytics() {
         </div>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginBottom:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
         <Stat label="Avg Daily Usage" value="56.4" unit="kWh per household"/>
         <Stat label="Anomalies Flagged" value="1,080" unit="5% of readings" color="#ff4444"/>
         <Stat label="Peak Demand Hour" value="19:00" unit="7–10pm danger zone" color="#ffaa00"/>
         <Stat label="AI Accuracy" value="94.2%" unit="Across all 5 models" color="#00ff88"/>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 1fr',gap:12,marginBottom:12}}>
         <Panel style={{padding:14}}>
           <ST>24-Hour Demand Forecast</ST>
           <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI predicts electricity demand for tomorrow — solid line = actual, dashed = AI forecast</div>
@@ -416,6 +449,7 @@ function PageAnalytics() {
 
 // ─── PAGE 4: Heatmap ──────────────────────────────────────────────────────────
 function PageHeatmap() {
+  const { isMobile } = useViewport()
   const [hhType, setHhType] = useState('Residential')
   const [hasSolar, setHasSolar] = useState(false)
   return (
@@ -435,7 +469,7 @@ function PageHeatmap() {
           <HeatmapTerrain hhType={hhType} hasSolar={hasSolar}/>
         </Suspense>
       </Panel>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:10,marginTop:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'repeat(3,1fr)',gap:10,marginTop:12}}>
         <Stat label="Hottest Hour" value="19:00" unit="Fri avg 5.2 kWh" color="#ff4444"/>
         <Stat label="Coolest Hour" value="03:00" unit="Mon avg 0.3 kWh" color="#00d4ff"/>
         <Stat label="Weekend vs Weekday" value="-40%" unit="Commercial reduction" color="#ffaa00"/>
@@ -446,6 +480,7 @@ function PageHeatmap() {
 
 // ─── PAGE 5: Comparison ───────────────────────────────────────────────────────
 function PageComparison() {
+  const { isMobile, isTablet } = useViewport()
   const { setPage, setSelectedHousehold } = useGridStore()
   const avg = HH.reduce((a,h)=>a+h.avgKwh,0)/HH.length
   const highestConsumer = HH.reduce((best, hh) => (hh.avgKwh > best.avgKwh ? hh : best), HH[0])
@@ -454,7 +489,7 @@ function PageComparison() {
   return (
     <div style={{padding:16}}>
       <ST>Household Comparison</ST>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginBottom:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
         <Stat label="Highest Consumer" value={highestConsumer.id} unit={`${highestConsumer.avgKwh.toFixed(1)} kWh avg`} color="#ff4444"/>
         <Stat label="Most Efficient" value={mostEfficient.id} unit={`Score: ${mostEfficient.effScore}`} color="#00ff88"/>
         <Stat label="Solar Households" value={String(solarCount)} unit="15-20% savings" color="#00ffcc"/>
@@ -469,7 +504,8 @@ function PageComparison() {
         </div>
       </Panel>
       <Panel>
-        <table style={{width:'100%',borderCollapse:'collapse',fontSize:11}}>
+        <div style={{overflowX:'auto'}}>
+        <table style={{width:'100%',borderCollapse:'collapse',fontSize:11,minWidth:820}}>
           <thead>
             <tr>{['ID','Name','Type','Zone','Avg kWh','Eff Score','Tariff','Solar','Segment'].map(h=>(
               <th key={h} style={{fontSize:9,letterSpacing:1,textTransform:'uppercase',color:'rgba(224,244,255,0.35)',padding:'8px 10px',textAlign:'left',borderBottom:'1px solid rgba(0,212,255,0.1)',fontWeight:500}}>{h}</th>
@@ -495,6 +531,7 @@ function PageComparison() {
             })}
           </tbody>
         </table>
+        </div>
       </Panel>
     </div>
   )
@@ -502,6 +539,7 @@ function PageComparison() {
 
 // ─── PAGE 6: Detail ───────────────────────────────────────────────────────────
 function PageDetail() {
+  const { isMobile, isTablet } = useViewport()
   const { selectedHousehold, setSelectedHousehold, liveReadings } = useGridStore()
   const { generating, progress, step, generate } = usePDFReport()
   const idx = selectedHousehold ?? 0
@@ -522,7 +560,7 @@ function PageDetail() {
       <ST>Household Detail — Model Outputs</ST>
       <div style={{display:'flex',gap:12,marginBottom:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'}}>
         <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center'}}>
-          <select value={idx} onChange={e=>setSelectedHousehold(parseInt(e.target.value))} style={{background:'rgba(0,212,255,0.08)',border:'1px solid rgba(0,212,255,0.2)',color:'#e0f4ff',fontSize:10,padding:'6px 12px',borderRadius:4,minWidth:200}}>
+          <select value={idx} onChange={e=>setSelectedHousehold(parseInt(e.target.value))} style={{background:'rgba(0,212,255,0.08)',border:'1px solid rgba(0,212,255,0.2)',color:'#e0f4ff',fontSize:10,padding:'6px 12px',borderRadius:4,minWidth:isMobile?'100%':200}}>
             {HH.map((h,i)=><option key={i} value={i}>{h.id} — {h.name}</option>)}
           </select>
           <span style={{fontSize:10,color:'rgba(224,244,255,0.5)'}}>{hh.type} · {hh.zone} · {hh.tariff}</span>
@@ -534,14 +572,14 @@ function PageDetail() {
         </button>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginBottom:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
         <Stat label="Avg kWh/day" value={Math.round(hh.avgKwh*24)} unit={hh.type}/>
         <Stat label="Efficiency" value={hh.effScore} unit="/100" color={ec}/>
         <Stat label="Monthly Bill" value={`₹${billEst.toLocaleString()}`} unit={`${hh.tariff} tariff`} color="#00ffcc"/>
         <Stat label="Carbon/day" value={Math.round(hh.avgKwh*24*0.82)} unit="kg CO₂" color="#00ff88"/>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 1fr',gap:12}}>
         <Panel style={{padding:14}}>
           <ST>Hourly Consumption Today</ST>
           <div style={{height:160}}>
@@ -587,6 +625,7 @@ function PageDetail() {
 
 // ─── PAGE 7: Efficiency ───────────────────────────────────────────────────────
 function PageEfficiency() {
+  const { isMobile, isTablet } = useViewport()
   const { setPage, setSelectedHousehold } = useGridStore()
   // Sparkline data per household (7-day scores)
   const getSparkline = (idx) => Array.from({length:7},(_,d)=>HH[idx].effScore+Math.round((sr(idx,d)-0.5)*8))
@@ -603,14 +642,14 @@ function PageEfficiency() {
   return (
     <div style={{padding:16}}>
       <ST>Efficiency Scorecard — All Households</ST>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:8,marginBottom:14}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:14}}>
         <Stat label="Green (71–100)" value={String(greenCount)} unit="Households" color="#00ff88"/>
         <Stat label="Amber (40–70)" value={String(amberCount)} unit="Households" color="#ffaa00"/>
         <Stat label="Critical (0–39)" value={String(criticalCount)} unit="Households" color="#ff4444"/>
         <Stat label="Network Avg" value={networkAvg} unit="Efficiency score"/>
       </div>
 
-      <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:10}}>
+      <div style={{display:'grid',gridTemplateColumns:isMobile?'repeat(2,minmax(0,1fr))':isTablet?'repeat(3,minmax(0,1fr))':'repeat(5,minmax(0,1fr))',gap:10}}>
         {HH.map((hh,i)=>{
           const color=hh.effScore>=71?'#00ff88':hh.effScore>=40?'#ffaa00':'#ff4444'
           const r=44,circ=2*Math.PI*r,offset=circ*(1-hh.effScore/100)
@@ -664,6 +703,7 @@ function PageEfficiency() {
 
 // ─── PAGE 8: Grid Stress ──────────────────────────────────────────────────────
 function PageStress() {
+  const { isTablet } = useViewport()
   const { kpis, alerts, gridPulse, acknowledgeAlert, resolveAlert, reopenAlert } = useGridStore()
   const safeKpis = normalizeKpis(kpis)
   const safeGridPulse = normalizeGridPulse(gridPulse)
@@ -686,7 +726,7 @@ function PageStress() {
   return (
     <div style={{padding:16}}>
       <ST>Grid Stress Monitor</ST>
-      <div style={{display:'grid',gridTemplateColumns:'1fr 300px',gap:12}}>
+      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 300px',gap:12}}>
         <div>
           <Panel style={{padding:20,textAlign:'center',marginBottom:12}}>
             <div style={{fontSize:9,letterSpacing:2,color:'rgba(224,244,255,0.4)',marginBottom:8}}>CURRENT GRID STRESS LEVEL</div>
@@ -823,13 +863,17 @@ function PageStress() {
 
 // ─── Navigation ───────────────────────────────────────────────────────────────
 const NAV_ITEMS = [
-  {page:'hero',label:'HERO',key:'1'},{page:'city',label:'CITY',key:'2'},
-  {page:'analytics',label:'ANALYTICS',key:'3'},{page:'heatmap',label:'HEATMAP',key:'4'},
-  {page:'comparison',label:'COMPARE',key:'5'},{page:'detail',label:'HOUSEHOLD',key:'6'},
-  {page:'efficiency',label:'EFFICIENCY',key:'7'},{page:'stress',label:'GRID STRESS',key:'8'},
-  {page:'globe',label:'🌍 GLOBE',key:'9'},
-  {page:'leaderboard',label:'🏆 RANK',key:'0'},
-  {page:'challenges',label:'🎯 QUESTS',key:'-'},
+  {page:'hero',label:'HERO',key:'1', path:PAGE_ROUTE_MAP.hero},
+  {page:'city',label:'CITY',key:'2', path:PAGE_ROUTE_MAP.city},
+  {page:'analytics',label:'ANALYTICS',key:'3', path:PAGE_ROUTE_MAP.analytics},
+  {page:'heatmap',label:'HEATMAP',key:'4', path:PAGE_ROUTE_MAP.heatmap},
+  {page:'comparison',label:'COMPARE',key:'5', path:PAGE_ROUTE_MAP.comparison},
+  {page:'detail',label:'HOUSEHOLD',key:'6', path:PAGE_ROUTE_MAP.detail},
+  {page:'efficiency',label:'EFFICIENCY',key:'7', path:PAGE_ROUTE_MAP.efficiency},
+  {page:'stress',label:'GRID STRESS',key:'8', path:PAGE_ROUTE_MAP.stress},
+  {page:'globe',label:'🌍 GLOBE',key:'9', path:PAGE_ROUTE_MAP.globe},
+  {page:'leaderboard',label:'🏆 RANK',key:'0', path:PAGE_ROUTE_MAP.leaderboard},
+  {page:'challenges',label:'🎯 QUESTS',key:'-', path:PAGE_ROUTE_MAP.challenges},
 ]
 
 const PAGE_MAP = {
@@ -839,23 +883,128 @@ const PAGE_MAP = {
   globe:PageGlobe, leaderboard:PageLeaderboard, challenges:PageChallenges,
 }
 
-// ─── Root App ─────────────────────────────────────────────────────────────────
-export default function App() {
+function Layout({ children }) {
   const {
-    currentPage, setPage, pageTransition,
-    kpis, alerts, setKpis, sanitizeAlerts, wsConnected, lastWsUpdate,
-    theme, toggleTheme,
+    kpis, alerts, setKpis, sanitizeAlerts, wsConnected,
+    theme, toggleTheme, pageTransition,
     demoMode, toggleDemoMode,
-    settings,
+    settings, setNavigate, setPage, syncCurrentPage,
+    filters, setFilter, selectedHousehold, setSelectedHousehold,
+    timelineMode, timelinePlaying, setTimelineMode, setTimelineHour,
+    focusedCityId, setFocusedCityId, setCommandPaletteOpen,
   } = useGridStore()
 
-  // Start WebSocket live data
-  useLiveData()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const quality = useAdaptiveQuality()
+  
+  useEffect(() => {
+    if (setNavigate) setNavigate(navigate)
+  }, [navigate, setNavigate])
 
-  const PageComponent = PAGE_MAP[currentPage] || PageHero
+  useEffect(() => {
+    syncCurrentPage(location.pathname)
+  }, [location.pathname, syncCurrentPage])
+
+  const currentPage = pathToPage(location.pathname)
+  const showOpsChrome = currentPage !== 'profile'
+
   const isDark = theme === 'dark'
   const safeKpis = normalizeKpis(kpis)
   const visualSettings = normalizeVisualSettings(settings)
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const zone = params.get('zone')
+    const type = params.get('type')
+    const mode = params.get('mode')
+    const hour = params.get('hour')
+    const household = params.get('household')
+    const city = params.get('city')
+
+    if (zone && FILTER_ZONE_OPTIONS.has(zone) && zone !== filters.zone) {
+      setFilter('zone', zone)
+    }
+    if (type && FILTER_TYPE_OPTIONS.has(type) && type !== filters.type) {
+      setFilter('type', type)
+    }
+    if (mode && ['live', 'replay'].includes(mode) && mode !== timelineMode) {
+      setTimelineMode(mode)
+    }
+    if ((mode || timelineMode) === 'replay' && hour !== null) {
+      const parsedHour = parseInt(hour, 10)
+      if (Number.isFinite(parsedHour) && parsedHour !== filters.hour) {
+        setTimelineHour(parsedHour)
+      }
+    }
+    if (household !== null) {
+      const parsedHousehold = parseInt(household, 10) - 1
+      if (Number.isFinite(parsedHousehold) && parsedHousehold >= 0 && parsedHousehold < HH.length && parsedHousehold !== selectedHousehold) {
+        setSelectedHousehold(parsedHousehold)
+      }
+    }
+    if (city && city !== focusedCityId) {
+      setFocusedCityId(city)
+    }
+  }, [
+    filters.hour,
+    filters.type,
+    filters.zone,
+    focusedCityId,
+    location.search,
+    selectedHousehold,
+    setFilter,
+    setFocusedCityId,
+    setSelectedHousehold,
+    setTimelineHour,
+    setTimelineMode,
+    timelineMode,
+  ])
+
+  useEffect(() => {
+    const params = new URLSearchParams()
+    if (filters.zone !== 'all') params.set('zone', filters.zone)
+    if (filters.type !== 'all') params.set('type', filters.type)
+    params.set('mode', timelineMode)
+    params.set('hour', String(filters.hour))
+    if (selectedHousehold !== null) params.set('household', String(selectedHousehold + 1))
+    if (focusedCityId) params.set('city', focusedCityId)
+
+    const nextSearch = params.toString()
+    const currentSearch = location.search.startsWith('?') ? location.search.slice(1) : location.search
+    if (nextSearch !== currentSearch) {
+      navigate({ pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' }, { replace: true })
+    }
+  }, [
+    filters.hour,
+    filters.type,
+    filters.zone,
+    focusedCityId,
+    location.pathname,
+    location.search,
+    navigate,
+    selectedHousehold,
+    timelineMode,
+  ])
+
+  useEffect(() => {
+    if (timelineMode !== 'live') return
+
+    const syncHour = () => {
+      const liveHour = getIstHour()
+      if (filters.hour !== liveHour) setTimelineHour(liveHour)
+    }
+
+    syncHour()
+    const timer = window.setInterval(syncHour, 60000)
+    return () => window.clearInterval(timer)
+  }, [filters.hour, setTimelineHour, timelineMode])
+
+  useEffect(() => {
+    if (timelineMode !== 'replay' || !timelinePlaying) return
+    const timer = window.setInterval(() => setTimelineHour(filters.hour + 1), 1400)
+    return () => window.clearInterval(timer)
+  }, [filters.hour, setTimelineHour, timelineMode, timelinePlaying])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -863,18 +1012,23 @@ export default function App() {
       if (e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT') return
       
       const key = e.key
-      if (key === '1') setPage('hero')
-      if (key === '2') setPage('city')
-      if (key === '3') setPage('analytics')
-      if (key === '4') setPage('heatmap')
-      if (key === '5') setPage('comparison')
-      if (key === '6') setPage('detail')
-      if (key === '7') setPage('efficiency')
-      if (key === '8') setPage('stress')
-      if (key === '9') setPage('globe')
-      if (key === '0') setPage('leaderboard')
-      if (key === '-') setPage('challenges')
-      if (key === '=') setPage('profile')
+      let targetPage = null
+      if (key === '1') targetPage = 'hero'
+      if (key === '2') targetPage = 'city'
+      if (key === '3') targetPage = 'analytics'
+      if (key === '4') targetPage = 'heatmap'
+      if (key === '5') targetPage = 'comparison'
+      if (key === '6') targetPage = 'detail'
+      if (key === '7') targetPage = 'efficiency'
+      if (key === '8') targetPage = 'stress'
+      if (key === '9') targetPage = 'globe'
+      if (key === '0') targetPage = 'leaderboard'
+      if (key === '-') targetPage = 'challenges'
+      if (key === '=') targetPage = 'profile'
+      
+      if (targetPage) {
+        setPage(targetPage)
+      }
       
       if (e.key.toLowerCase()==='d') toggleDemoMode()
     }
@@ -926,7 +1080,7 @@ export default function App() {
       )}
 
       {/* Ambient floating particles */}
-      {!visualSettings.reducedMotion && <AmbientParticles speed={visualSettings.particleSpeed}/>}
+      {!visualSettings.reducedMotion && <AmbientParticles speed={visualSettings.particleSpeed} count={quality.ambientParticles}/>}
 
       {/* Page transition wipe */}
       {pageTransition && !visualSettings.reducedMotion && (
@@ -940,7 +1094,7 @@ export default function App() {
         <div style={{fontFamily:'Orbitron,monospace',fontSize:13,fontWeight:900,color:'#00d4ff',letterSpacing:2,marginRight:6,flexShrink:0}}>⚡ GRIDPULSE</div>
 
         {/* Page buttons */}
-        {NAV_ITEMS.map(({page,label,key})=>(
+        {NAV_ITEMS.map(({page,label,key,path})=>(
           <button key={page} onClick={()=>setPage(page)} style={{background:currentPage===page?'rgba(0,212,255,0.12)':'transparent',border:`1px solid ${currentPage===page?'#00d4ff':'rgba(0,212,255,0.15)'}`,color:currentPage===page?'#00d4ff':'rgba(224,244,255,0.55)',fontFamily:'Inter,sans-serif',fontSize:9,fontWeight:500,padding:'4px 8px',borderRadius:4,cursor:'pointer',transition:'all 0.2s',whiteSpace:'nowrap',boxShadow:currentPage===page?'0 0 8px rgba(0,212,255,0.2)':'none'}}>
             <span style={{opacity:0.35,fontSize:7,marginRight:2}}>[{key}]</span>{label}
           </button>
@@ -965,6 +1119,10 @@ export default function App() {
           {demoMode?'⏹ DEMO':'▶ DEMO'}
         </button>
 
+        <button onClick={() => setCommandPaletteOpen(true)} title="Command Palette [Ctrl/Cmd+K]" style={{background:'transparent',border:'1px solid rgba(0,212,255,0.2)',color:'rgba(224,244,255,0.55)',fontSize:10,padding:'4px 8px',borderRadius:4,cursor:'pointer',flexShrink:0,fontFamily:'Orbitron,monospace'}}>
+          ⌘K
+        </button>
+
         {/* Theme toggle */}
         <button onClick={toggleTheme} title="Toggle theme" style={{background:'transparent',border:'1px solid rgba(0,212,255,0.2)',color:'rgba(224,244,255,0.6)',fontSize:14,padding:'3px 8px',borderRadius:4,cursor:'pointer',flexShrink:0}}>
           {isDark?'☀️':'🌙'}
@@ -982,11 +1140,18 @@ export default function App() {
       {/* Demo mode banner (sits below nav) */}
       <DemoModeTour/>
 
+      {showOpsChrome && (
+        <div style={{position:'relative',zIndex:3,paddingTop:demoMode?28:0}}>
+          <OperatorBriefing/>
+          <TimelineControlBar/>
+        </div>
+      )}
+
       {/* Page content — wrapped in error boundary */}
-      <main style={{position:'relative',zIndex:2,paddingTop:demoMode?28:0}}>
+      <main style={{position:'relative',zIndex:2,paddingTop:showOpsChrome?12:(demoMode?28:0)}}>
         <ErrorBoundary key={currentPage} label={currentPage}>
           <Suspense fallback={<div style={{padding:32}}><Skeleton h={400}/></div>}>
-            <PageComponent/>
+            {children}
           </Suspense>
         </ErrorBoundary>
       </main>
@@ -998,6 +1163,9 @@ export default function App() {
 
       {/* Toast notification container */}
       <ToastContainer/>
+
+      <CommandPalette/>
+      {!demoMode && <OnboardingOverlay/>}
 
       {/* Global styles */}
       <style>{`
@@ -1018,5 +1186,33 @@ export default function App() {
         ${lightVars}
       `}</style>
     </div>
+  )
+}
+
+// ─── Root App ─────────────────────────────────────────────────────────────────
+export default function App() {
+  useLiveData() // Start WebSocket live data
+
+  return (
+    <BrowserRouter>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<PAGE_MAP.globe />} />
+          <Route path="/hero" element={<PAGE_MAP.hero />} />
+          <Route path="/city" element={<PAGE_MAP.city />} />
+          <Route path="/analytics" element={<PAGE_MAP.analytics />} />
+          <Route path="/heatmap" element={<PAGE_MAP.heatmap />} />
+          <Route path="/comparison" element={<PAGE_MAP.comparison />} />
+          <Route path="/detail" element={<PAGE_MAP.detail />} />
+          <Route path="/efficiency" element={<PAGE_MAP.efficiency />} />
+          <Route path="/stress" element={<PAGE_MAP.stress />} />
+          <Route path="/globe" element={<PAGE_MAP.globe />} />
+          <Route path="/leaderboard" element={<PAGE_MAP.leaderboard />} />
+          <Route path="/challenges" element={<PAGE_MAP.challenges />} />
+          <Route path="/profile" element={<PAGE_MAP.profile />} />
+          <Route path="*" element={<Navigate to={pageToPath('hero')} replace />} />
+        </Routes>
+      </Layout>
+    </BrowserRouter>
   )
 }

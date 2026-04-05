@@ -130,7 +130,7 @@ export const PAGE_LABELS = {
   detail:      'Household Detail',
   efficiency:  'Efficiency',
   stress:      'Grid Stress',
-  globe:       'India Globe',
+  globe:       'Global Grid Globe',
   leaderboard: 'Leaderboard',
   challenges:  'Challenges',
   profile:     'Profile',

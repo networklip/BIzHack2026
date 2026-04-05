@@ -15,7 +15,7 @@ const DEMO_CAPTIONS = [
   { page: 'detail',      tip: '5 AI models. One household. Complete picture.', x: '40%', y: '70%' },
   { page: 'efficiency',  tip: 'Fleet efficiency at a glance. All 15 households.', x: '50%', y: '30%' },
   { page: 'stress',      tip: 'Live grid stress. Real-time anomaly feed.', x: '30%', y: '50%' },
-  { page: 'globe',       tip: 'India energy grid — live across 8 cities.', x: '65%', y: '30%' },
+  { page: 'globe',       tip: 'Global grid globe — full world view with city hotspots.', x: '65%', y: '30%' },
   { page: 'leaderboard', tip: 'Gamified efficiency — top households compete.', x: '50%', y: '40%' },
   { page: 'challenges',  tip: '5 live energy challenges. Real countdown timers.', x: '50%', y: '60%' },
 ]

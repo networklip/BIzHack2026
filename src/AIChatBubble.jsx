@@ -112,8 +112,12 @@ export default function AIChatBubble() {
   const messagesEndRef = useRef(null)
   const inputRef = useRef(null)
 
-  const state = useGridStore()
-  const { chatHistory, addMessage, alerts, kpis, dispatchAction, currentPage } = state
+  const chatHistory = useGridStore(s => s.chatHistory)
+  const addMessage = useGridStore(s => s.addMessage)
+  const alerts = useGridStore(s => s.alerts)
+  const kpis = useGridStore(s => s.kpis)
+  const dispatchAction = useGridStore(s => s.dispatchAction)
+  const currentPage = useGridStore(s => s.currentPage)
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -177,7 +181,7 @@ export default function AIChatBubble() {
     }, 5000)
 
     try {
-      const context = buildChatContext(state)
+      const context = buildChatContext(useGridStore.getState())
       const systemPrompt = buildSystemPrompt(context)
 
       // Build messages array (last 10 for context window)

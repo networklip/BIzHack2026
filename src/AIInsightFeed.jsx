@@ -59,7 +59,8 @@ Use red for warnings, green for positive, cyan for info, amber for caution.`
 }
 
 export default function AIInsightFeed() {
-  const { kpis, alerts } = useGridStore()
+  const kpis = useGridStore(s => s.kpis)
+  const alerts = useGridStore(s => s.alerts)
   const [insights, setInsights] = useState(FALLBACK_INSIGHTS)
   const [loading, setLoading] = useState(false)
   const [lastRefresh, setLastRefresh] = useState(null)

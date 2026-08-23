@@ -1,6 +1,8 @@
 import { defineConfig, splitVendorChunkPlugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const THREE_VENDOR_PACKAGES = ['three', '@react-three/fiber', '@react-three/drei', '@react-three/postprocessing', 'postprocessing']
+
 export default defineConfig({
   plugins: [react(), splitVendorChunkPlugin()],
   server: {
@@ -15,8 +17,17 @@ export default defineConfig({
     }
   },
   build: {
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 700,
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (THREE_VENDOR_PACKAGES.some(pkg => id.includes(`node_modules/${pkg}/`))) {
+            return 'three-vendor'
+          }
+        },
+      },
+    },
   },
   optimizeDeps: {
     include: ['three', '@react-three/fiber', '@react-three/drei'],

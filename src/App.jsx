@@ -20,7 +20,7 @@ import { OnboardingOverlay } from './components/OnboardingOverlay'
 import { OperatorBriefing } from './components/OperatorBriefing'
 import { TimelineControlBar } from './components/TimelineControlBar'
 import { ToastContainer } from './hooks/useToast'
-import { PARTICLE_CAPS, TARIFF_RATES } from './constants'
+import { PARTICLE_CAPS, TARIFF_RATES, CLUSTER_NAMES, INDIA_PEAK_HOURS } from './constants'
 import { HOUSEHOLDS as HH } from './data/households'
 import { CITY_BLUEPRINTS } from './data/globeWorldData'
 import { Line, Bar, Doughnut, Bubble } from 'react-chartjs-2'
@@ -73,9 +73,18 @@ function PageHero() {
   const setPage = useGridStore(s => s.setPage)
   const safeKpis = normalizeKpis(kpis)
   const householdCount = HH.length
-  const hourlyReadings = householdCount * 24 * 60
   const activeAlerts = (Array.isArray(alerts) ? alerts : []).filter((a) => a && a.status !== 'resolved').length
-  const anomalyRate = `${Math.max(1, Math.round((activeAlerts / Math.max(householdCount, 1)) * 100))}%`
+  const currentHour = getIstHour()
+  const nextHourForecast = HH.reduce((sum, hh, i) => sum + getHourly(i, (currentHour + 1) % 24), 0)
+  const clusterCount = Object.keys(CLUSTER_NAMES).length
+  const avgMonthlyBill = Math.round((safeKpis.total_kwh / Math.max(householdCount, 1)) * 30 * TARIFF_RATES.Standard)
+  const capabilities = [
+    { icon: '🔮', label: 'Forecast', value: `${nextHourForecast.toFixed(0)} kWh`, unit: 'Next-hour predicted load', color: '#00d4ff', page: 'analytics', live: true },
+    { icon: '🚨', label: 'Anomaly', value: String(activeAlerts), unit: 'Flagged live', color: '#ff4444', page: 'stress', live: true },
+    { icon: '👥', label: 'Cluster', value: String(clusterCount), unit: 'Behavior segments', color: '#8855ff', page: 'analytics', live: false },
+    { icon: '⚡', label: 'Peak', value: `${INDIA_PEAK_HOURS.start}:00–${INDIA_PEAK_HOURS.end}:00`, unit: 'IST peak window', color: '#ffaa00', page: 'stress', live: false },
+    { icon: '💸', label: 'Bill', value: `₹${avgMonthlyBill.toLocaleString('en-IN')}`, unit: 'Avg monthly estimate', color: '#00ff88', page: 'detail', live: true },
+  ]
   return (
     <div style={{padding:20}}>
       <div style={{minHeight:380,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',position:'relative',overflow:'hidden'}}>
@@ -86,11 +95,6 @@ function PageHero() {
           <div style={{fontSize:9,letterSpacing:3,color:'#00ffcc',marginBottom:12,fontWeight:600}}>GLOBAL GRID INTELLIGENCE · LIVE OPERATIONS</div>
           <div style={{fontFamily:'Orbitron,monospace',fontSize:isMobile?30:38,fontWeight:900,letterSpacing:isMobile?4:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>
           <div style={{fontSize:13,color:'rgba(224,244,255,0.55)',letterSpacing:2,marginBottom:36}}>See the energy your meters never showed you</div>
-          <div style={{display:'flex',gap:32,justifyContent:'center',flexWrap:'wrap',marginBottom:32}}>
-            {[[String(householdCount),'Households','#00d4ff'],[hourlyReadings.toLocaleString('en-IN'),'Hourly Readings','#00ffcc'],[anomalyRate,'Anomaly Rate','#ffaa00'],['5','AI/ML Models','#00ff88']].map(([n,l,c])=>(
-              <div key={l}><div style={{fontFamily:'Orbitron,monospace',fontSize:26,fontWeight:700,color:c,textShadow:`0 0 12px ${c}66`}}>{n}</div><div style={{fontSize:9,letterSpacing:1.5,color:'rgba(224,244,255,0.45)'}}>{l}</div></div>
-            ))}
-          </div>
           <div style={{display:'flex',gap:12,justifyContent:'center',flexWrap:'wrap'}}>
             {[['⚡ LAUNCH DASHBOARD','city','#00d4ff'],['VIEW ANALYTICS','analytics','#00ffcc']].map(([t,p,c])=>(
               <button key={p} onClick={()=>setPage(p)} style={{background:`linear-gradient(135deg,${c}22,${c}0d)`,border:`1px solid ${c}`,color:c,fontFamily:'Orbitron,monospace',fontSize:10,fontWeight:700,letterSpacing:2,padding:'11px 28px',borderRadius:4,cursor:'pointer',transition:'all 0.3s',textTransform:'uppercase'}}
@@ -101,6 +105,18 @@ function PageHero() {
           </div>
         </div>
       </div>
+
+      <Panel style={{padding:14,marginTop:8}}>
+        <SectionTitle>AI Models Running Live</SectionTitle>
+        <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(5,1fr)',gap:8}}>
+          {capabilities.map(cap=>(
+            <button key={cap.label} onClick={()=>setPage(cap.page)} style={{display:'block',width:'100%',background:'none',border:'none',padding:0,margin:0,font:'inherit',color:'inherit',textAlign:'inherit',cursor:'pointer'}}>
+              <Stat label={`${cap.icon} ${cap.label}`} value={cap.value} unit={cap.unit} color={cap.color} live={cap.live}/>
+            </button>
+          ))}
+        </div>
+      </Panel>
+
       <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginTop:8}}>
         <Stat label="Total Consumption" value={`${safeKpis.total_kwh}`} unit="kWh today" live />
         <Stat label="Grid Stress" value={`${Math.round(safeKpis.grid_stress)}%`} unit="Current load" color="#ffaa00" live />

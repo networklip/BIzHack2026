@@ -24,13 +24,9 @@ import { PARTICLE_CAPS, TARIFF_RATES } from './constants'
 import { HOUSEHOLDS as HH } from './data/households'
 import { CITY_BLUEPRINTS } from './data/globeWorldData'
 import { Line, Bar, Doughnut, Bubble } from 'react-chartjs-2'
-import {
-  Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement,
-  PointElement, ArcElement, BubbleController, Title, Tooltip, Legend, Filler,
-} from 'chart.js'
-
-ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement,
-  PointElement, ArcElement, BubbleController, Title, Tooltip, Legend, Filler)
+import { CHART_DEFAULTS } from './utils/chartConfig'
+import { sr, getHourly, getIstHour, polarToCartesian, describeArc } from './utils/gridMath'
+import { normalizeKpis, normalizeGridPulse, normalizeVisualSettings } from './utils/normalize'
 
 const CityCanvas3D   = lazy(() => import('./CityCanvas3D'))
 const HeatmapTerrain = lazy(() => import('./HeatmapTerrain'))
@@ -40,85 +36,8 @@ const PageGlobe      = lazy(() => import('./PageGlobe'))
 const PageLeaderboard = lazy(() => import('./PageLeaderboard'))
 const PageChallenges = lazy(() => import('./PageChallenges'))
 
-function sr(s, i) { return Math.abs(Math.sin(s*9301+i*49297+233995))*0.5+0.5 }
-function getHourly(idx, h) {
-  const hh=HH[idx]; let b
-  if(hh.type==='Industrial') b=9+Math.sin(h*0.5)*2+(h===6||h===14||h===22?3:0)
-  else if(hh.type==='Commercial') b=h<8||h>20?0.5:h<10?(h-8)*2.5:h<=16?5+sr(idx,h)*3:Math.max(0.5,(20-h)*0.9)
-  else b=1<=h&&h<=5?0.3+sr(idx,h)*0.5:7<=h&&h<=9?2.5+sr(idx,h)*1.5:12<=h&&h<=14?1.5+sr(idx,h):18<=h&&h<=22?3+sr(idx,h)*2.5:1+sr(idx,h)
-  if(hh.solar&&9<=h&&h<=17) b*=0.8
-  return Math.max(0.1,parseFloat((b*(0.9+sr(idx*100+h,0)*0.2)).toFixed(2)))
-}
-
-const CD = {
-  scales:{x:{ticks:{color:'#445566',font:{size:9}},grid:{color:'rgba(0,212,255,0.05)'}},y:{ticks:{color:'#445566',font:{size:9}},grid:{color:'rgba(0,212,255,0.05)'}}},
-  plugins:{legend:{display:false}}, responsive:true, maintainAspectRatio:false, animation:{duration:600},
-}
-
-const DEFAULT_KPIS = { total_kwh: 847.3, active_alerts: 0, avg_efficiency: 58.4, grid_stress: 68, carbon_kg: 694 }
-const DEFAULT_VISUAL_SETTINGS = { bloomIntensity: 1.5, particleSpeed: 1.0, scanlines: true, reducedMotion: false }
 const FILTER_ZONE_OPTIONS = new Set(['all', 'North', 'South', 'East', 'West'])
 const FILTER_TYPE_OPTIONS = new Set(['all', 'Residential', 'Commercial', 'Industrial', 'residential', 'commercial', 'industrial'])
-
-function toFiniteNumber(value, fallback = 0) {
-  const numeric = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(numeric) ? numeric : fallback
-}
-
-function normalizeKpis(kpis) {
-  const source = kpis && typeof kpis === 'object' ? kpis : {}
-  return {
-    total_kwh: toFiniteNumber(source.total_kwh, DEFAULT_KPIS.total_kwh),
-    active_alerts: toFiniteNumber(source.active_alerts, DEFAULT_KPIS.active_alerts),
-    avg_efficiency: toFiniteNumber(source.avg_efficiency, DEFAULT_KPIS.avg_efficiency),
-    grid_stress: toFiniteNumber(source.grid_stress, DEFAULT_KPIS.grid_stress),
-    carbon_kg: toFiniteNumber(source.carbon_kg, DEFAULT_KPIS.carbon_kg),
-  }
-}
-
-function normalizeGridPulse(gridPulse) {
-  if (!gridPulse || typeof gridPulse !== 'object') return null
-  return {
-    total_kwh_now: toFiniteNumber(gridPulse.total_kwh_now, DEFAULT_KPIS.total_kwh),
-    grid_stress_pct: toFiniteNumber(gridPulse.grid_stress_pct, DEFAULT_KPIS.grid_stress),
-    active_anomalies: toFiniteNumber(gridPulse.active_anomalies, 0),
-    peak_household_id: toFiniteNumber(gridPulse.peak_household_id, 0),
-  }
-}
-
-function normalizeVisualSettings(settings) {
-  const visual = settings && typeof settings === 'object' && settings.visual && typeof settings.visual === 'object'
-    ? settings.visual
-    : {}
-  return {
-    ...DEFAULT_VISUAL_SETTINGS,
-    ...visual,
-    particleSpeed: toFiniteNumber(visual.particleSpeed, DEFAULT_VISUAL_SETTINGS.particleSpeed),
-    bloomIntensity: toFiniteNumber(visual.bloomIntensity, DEFAULT_VISUAL_SETTINGS.bloomIntensity),
-  }
-}
-
-function getIstHour() {
-  return parseInt(
-    new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }),
-    10
-  )
-}
-
-function polarToCartesian(cx, cy, radius, angleDeg) {
-  const angle = (angleDeg - 90) * Math.PI / 180
-  return {
-    x: cx + radius * Math.cos(angle),
-    y: cy + radius * Math.sin(angle),
-  }
-}
-
-function describeArc(cx, cy, radius, startAngle, endAngle) {
-  const start = polarToCartesian(cx, cy, radius, endAngle)
-  const end = polarToCartesian(cx, cy, radius, startAngle)
-  const largeArcFlag = endAngle - startAngle <= 180 ? 0 : 1
-  return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArcFlag} 0 ${end.x} ${end.y}`
-}
 
 // ─── Shared UI ───────────────────────────────────────────────────────────────
 
@@ -386,7 +305,7 @@ function PageAnalytics() {
               {label:'AI Forecast',data:forecast,borderColor:'#00ffcc',borderWidth:1.5,fill:false,pointRadius:0,tension:0.4,borderDash:[4,3]},
               {label:'Upper',data:upper,borderColor:'transparent',fill:'+1',backgroundColor:'rgba(0,255,204,0.08)',pointRadius:0},
               {label:'Lower',data:lower,borderColor:'transparent',fill:false,pointRadius:0},
-            ]}} options={{...CD,plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}}}}/>
+            ]}} options={{...CHART_DEFAULTS,plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}}}}/>
           </div>
         </Panel>
 
@@ -398,7 +317,7 @@ function PageAnalytics() {
               data:actual.map((v,i)=>parseFloat((v+sr(42,i)*3).toFixed(1))),
               backgroundColor:actual.map((v,i)=>(v+sr(42,i)*3)>14?'#ff444488':'rgba(0,212,255,0.3)'),
               borderColor:actual.map((v,i)=>(v+sr(42,i)*3)>14?'#ff4444':'#00d4ff'),borderWidth:1,
-            }]}} options={CD}/>
+            }]}} options={CHART_DEFAULTS}/>
           </div>
         </Panel>
 
@@ -406,9 +325,9 @@ function PageAnalytics() {
           <ST>Household Behaviour Groups</ST>
           <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI clusters households by usage patterns. Each bubble = one household. Bigger = higher usage.</div>
           <div style={{height:170}}>
-            <Bubble data={{datasets:bubbleDS}} options={{...CD,
+            <Bubble data={{datasets:bubbleDS}} options={{...CHART_DEFAULTS,
               plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}},
-              scales:{x:{...CD.scales.x,title:{display:true,text:'Avg kWh/hour',color:'#445566',font:{size:9}}},y:{...CD.scales.y,title:{display:true,text:'Efficiency Score',color:'#445566',font:{size:9}}}}
+              scales:{x:{...CHART_DEFAULTS.scales.x,title:{display:true,text:'Avg kWh/hour',color:'#445566',font:{size:9}}},y:{...CHART_DEFAULTS.scales.y,title:{display:true,text:'Efficiency Score',color:'#445566',font:{size:9}}}}
             }}/>
           </div>
         </Panel>
@@ -500,7 +419,7 @@ function PageComparison() {
           <Bar data={{labels:HH.map(h=>h.id),datasets:[
             {label:'Avg kWh',data:HH.map(h=>h.avgKwh),backgroundColor:HH.map(h=>h.type==='Industrial'?'rgba(255,170,0,0.5)':h.type==='Commercial'?'rgba(0,255,204,0.5)':'rgba(0,212,255,0.5)'),borderColor:HH.map(h=>h.type==='Industrial'?'#ffaa00':h.type==='Commercial'?'#00ffcc':'#00d4ff'),borderWidth:1.5},
             {label:'Avg',data:Array(HH.length).fill(avg),type:'line',borderColor:'#ff444499',borderWidth:1,borderDash:[4,3],pointRadius:0,fill:false},
-          ]}} options={{...CD,scales:{x:{...CD.scales.x,ticks:{...CD.scales.x.ticks,autoSkip:false,maxRotation:45}},y:CD.scales.y},plugins:{legend:{labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:8}}}}}/>
+          ]}} options={{...CHART_DEFAULTS,scales:{x:{...CHART_DEFAULTS.scales.x,ticks:{...CHART_DEFAULTS.scales.x.ticks,autoSkip:false,maxRotation:45}},y:CHART_DEFAULTS.scales.y},plugins:{legend:{labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:8}}}}}/>
         </div>
       </Panel>
       <Panel>
@@ -583,7 +502,7 @@ function PageDetail() {
         <Panel style={{padding:14}}>
           <ST>Hourly Consumption Today</ST>
           <div style={{height:160}}>
-            <Line data={{labels:Array.from({length:24},(_,i)=>`${i}h`),datasets:[{data:hourData,borderColor:'#00d4ff',backgroundColor:'rgba(0,212,255,0.08)',fill:true,tension:0.4,pointRadius:2,borderWidth:2,pointBackgroundColor:hourData.map(v=>v>4?'#ff4444':'#00d4ff')}]}} options={CD}/>
+            <Line data={{labels:Array.from({length:24},(_,i)=>`${i}h`),datasets:[{data:hourData,borderColor:'#00d4ff',backgroundColor:'rgba(0,212,255,0.08)',fill:true,tension:0.4,pointRadius:2,borderWidth:2,pointBackgroundColor:hourData.map(v=>v>4?'#ff4444':'#00d4ff')}]}} options={CHART_DEFAULTS}/>
           </div>
         </Panel>
 
@@ -593,7 +512,7 @@ function PageDetail() {
             <Doughnut data={(() => {
               const apps=hh.type==='Residential'?[['AC',35],['Heating',20],['Lighting',15],['Appliances',18],['Misc',12]]:hh.type==='Commercial'?[['HVAC',42],['Lighting',28],['Equipment',20],['Misc',10]]:[['Machinery',58],['HVAC',18],['Lighting',12],['Office',7],['Misc',5]]
               return {labels:apps.map(a=>a[0]),datasets:[{data:apps.map(a=>a[1]),backgroundColor:['#00d4ff44','#00ffcc44','#ffaa0044','#00ff8844','#ff444444'],borderColor:['#00d4ff','#00ffcc','#ffaa00','#00ff88','#ff4444'],borderWidth:1.5}]}
-            })()} options={{...CD,plugins:{legend:{position:'right',labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:6}}}}}/>
+            })()} options={{...CHART_DEFAULTS,plugins:{legend:{position:'right',labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:6}}}}}/>
           </div>
         </Panel>
 
@@ -615,7 +534,7 @@ function PageDetail() {
         <Panel style={{padding:14}}>
           <ST>Billing History (6M)</ST>
           <div style={{height:160}}>
-            <Bar data={{labels:['Oct','Nov','Dec','Jan','Feb','Mar'],datasets:[{data:[0,1,2,3,4,5].map(i=>Math.round(billEst*(0.8+sr(idx,i)*0.4))),backgroundColor:'rgba(0,255,204,0.25)',borderColor:'#00ffcc',borderWidth:1.5}]}} options={{...CD,scales:{x:CD.scales.x,y:{...CD.scales.y,ticks:{...CD.scales.y.ticks,callback:v=>'₹'+v.toLocaleString()}}}}}/>
+            <Bar data={{labels:['Oct','Nov','Dec','Jan','Feb','Mar'],datasets:[{data:[0,1,2,3,4,5].map(i=>Math.round(billEst*(0.8+sr(idx,i)*0.4))),backgroundColor:'rgba(0,255,204,0.25)',borderColor:'#00ffcc',borderWidth:1.5}]}} options={{...CHART_DEFAULTS,scales:{x:CHART_DEFAULTS.scales.x,y:{...CHART_DEFAULTS.scales.y,ticks:{...CHART_DEFAULTS.scales.y.ticks,callback:v=>'₹'+v.toLocaleString()}}}}}/>
           </div>
         </Panel>
       </div>

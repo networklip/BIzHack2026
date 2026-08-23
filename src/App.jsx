@@ -27,6 +27,9 @@ import { Line, Bar, Doughnut, Bubble } from 'react-chartjs-2'
 import { CHART_DEFAULTS } from './utils/chartConfig'
 import { sr, getHourly, getIstHour, polarToCartesian, describeArc } from './utils/gridMath'
 import { normalizeKpis, normalizeGridPulse, normalizeVisualSettings } from './utils/normalize'
+import { Panel } from './components/ui/Panel'
+import { Stat } from './components/ui/Stat'
+import { SectionTitle } from './components/ui/SectionTitle'
 
 const CityCanvas3D   = lazy(() => import('./CityCanvas3D'))
 const HeatmapTerrain = lazy(() => import('./HeatmapTerrain'))
@@ -40,36 +43,6 @@ const FILTER_ZONE_OPTIONS = new Set(['all', 'North', 'South', 'East', 'West'])
 const FILTER_TYPE_OPTIONS = new Set(['all', 'Residential', 'Commercial', 'Industrial', 'residential', 'commercial', 'industrial'])
 
 // ─── Shared UI ───────────────────────────────────────────────────────────────
-
-function Stat({ label, value, unit, color='#00d4ff', live=false }) {
-  const prev = useRef(value)
-  const [flash, setFlash] = useState(false)
-  useEffect(() => {
-    if (live && prev.current !== value) { setFlash(true); setTimeout(()=>setFlash(false),600) }
-    prev.current = value
-  }, [value, live])
-  return (
-    <div style={{background:'rgba(255,255,255,0.07)',border:`1px solid ${flash?color:'rgba(0,212,255,0.2)'}`,borderRadius:8,padding:'14px',textAlign:'center',transition:'all 600ms cubic-bezier(0.34,1.56,0.64,1)',boxShadow:flash?`0 0 12px ${color}44`:'none'}}>
-      <div style={{fontSize:9,fontWeight:600,letterSpacing:'1.5px',textTransform:'uppercase',color:'rgba(224,244,255,0.4)',marginBottom:6}}>{label}</div>
-      <div style={{fontFamily:'Orbitron,monospace',fontSize:22,fontWeight:700,color,textShadow:`0 0 12px ${color}66`,transition:'color 0.3s'}}>{value}</div>
-      {unit&&<div style={{fontSize:11,color:'rgba(224,244,255,0.5)',marginTop:2}}>{unit}</div>}
-    </div>
-  )
-}
-
-function ST({ children }) {
-  return (
-    <div style={{fontFamily:'Orbitron,monospace',fontSize:11,fontWeight:700,letterSpacing:'2px',color:'#00ffcc',textTransform:'uppercase',marginBottom:12,display:'flex',alignItems:'center',gap:8}}>
-      <span style={{width:3,height:14,background:'#00ffcc',borderRadius:2,boxShadow:'0 0 6px #00ffcc',display:'inline-block'}}/>
-      {children}
-    </div>
-  )
-}
-
-function Panel({ children, style={} }) {
-  return <div style={{background:'rgba(255,255,255,0.07)',border:'1px solid rgba(0,212,255,0.2)',borderRadius:8,backdropFilter:'blur(8px)',...style}}>{children}</div>
-}
-
 
 // ─── Ambient particles ────────────────────────────────────────────────────────
 const AmbientParticles = memo(function AmbientParticles({ speed=1, count=PARTICLE_CAPS.ambient }) {
@@ -162,7 +135,7 @@ function PageCity() {
 
   return (
     <div style={{padding:16}}>
-      <ST>{cityName} Dashboard — Smart Meter Network</ST>
+      <SectionTitle>{cityName} Dashboard — Smart Meter Network</SectionTitle>
       <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 270px',gap:12}}>
         <Panel style={{padding:14}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10,flexWrap:'wrap',gap:6}}>
@@ -257,7 +230,7 @@ function PageAnalytics() {
 
   return (
     <div style={{padding:16}}>
-      <ST>Analytics — AI-Powered Energy Intelligence</ST>
+      <SectionTitle>Analytics — AI-Powered Energy Intelligence</SectionTitle>
 
       {/* AI explainer banner */}
       <div style={{background:'linear-gradient(135deg,rgba(0,212,255,0.08),rgba(0,255,204,0.05))',border:'1px solid rgba(0,212,255,0.25)',borderRadius:10,padding:'14px 18px',marginBottom:12,display:'flex',gap:16,flexWrap:'wrap'}}>
@@ -297,7 +270,7 @@ function PageAnalytics() {
 
       <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 1fr',gap:12,marginBottom:12}}>
         <Panel style={{padding:14}}>
-          <ST>24-Hour Demand Forecast</ST>
+          <SectionTitle>24-Hour Demand Forecast</SectionTitle>
           <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI predicts electricity demand for tomorrow — solid line = actual, dashed = AI forecast</div>
           <div style={{height:150}}>
             <Line data={{labels:hours,datasets:[
@@ -310,7 +283,7 @@ function PageAnalytics() {
         </Panel>
 
         <Panel style={{padding:14}}>
-          <ST>Anomaly Detection</ST>
+          <SectionTitle>Anomaly Detection</SectionTitle>
           <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>Red bars = unusual consumption flagged by AI. Could be equipment fault, theft, or surge.</div>
           <div style={{height:150}}>
             <Bar data={{labels:hours,datasets:[{
@@ -322,7 +295,7 @@ function PageAnalytics() {
         </Panel>
 
         <Panel style={{padding:14}}>
-          <ST>Household Behaviour Groups</ST>
+          <SectionTitle>Household Behaviour Groups</SectionTitle>
           <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI clusters households by usage patterns. Each bubble = one household. Bigger = higher usage.</div>
           <div style={{height:170}}>
             <Bubble data={{datasets:bubbleDS}} options={{...CHART_DEFAULTS,
@@ -333,7 +306,7 @@ function PageAnalytics() {
         </Panel>
 
         <Panel style={{padding:14}}>
-          <ST>AI Models Running Live</ST>
+          <SectionTitle>AI Models Running Live</SectionTitle>
           {[
             ['🔮','Demand Forecasting',   'Predicts next 24hrs of usage',              91.4,'#00ff88'],
             ['🚨','Anomaly Detection',    'Spots faults & unusual spikes',              96.8,'#00ff88'],
@@ -373,7 +346,7 @@ function PageHeatmap() {
   const [hasSolar, setHasSolar] = useState(false)
   return (
     <div style={{padding:16}}>
-      <ST>Heatmap Explorer — 3D Terrain</ST>
+      <SectionTitle>Heatmap Explorer — 3D Terrain</SectionTitle>
       <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap',alignItems:'center'}}>
         {['Residential','Commercial','Industrial'].map(t=>(
           <button key={t} onClick={()=>setHhType(t)} style={{background:hhType===t?'rgba(0,212,255,0.15)':'rgba(0,212,255,0.05)',border:`1px solid ${hhType===t?'#00d4ff':'rgba(0,212,255,0.15)'}`,color:hhType===t?'#00d4ff':'rgba(224,244,255,0.5)',fontSize:10,padding:'5px 12px',borderRadius:4,cursor:'pointer',transition:'all 0.2s'}}>{t}</button>
@@ -407,7 +380,7 @@ function PageComparison() {
   const solarCount = HH.filter((hh) => hh.solar).length
   return (
     <div style={{padding:16}}>
-      <ST>Household Comparison</ST>
+      <SectionTitle>Household Comparison</SectionTitle>
       <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
         <Stat label="Highest Consumer" value={highestConsumer.id} unit={`${highestConsumer.avgKwh.toFixed(1)} kWh avg`} color="#ff4444"/>
         <Stat label="Most Efficient" value={mostEfficient.id} unit={`Score: ${mostEfficient.effScore}`} color="#00ff88"/>
@@ -476,7 +449,7 @@ function PageDetail() {
   return (
     <div style={{padding:16}}>
       <PDFProgressOverlay generating={generating} progress={progress} step={step}/>
-      <ST>Household Detail — Model Outputs</ST>
+      <SectionTitle>Household Detail — Model Outputs</SectionTitle>
       <div style={{display:'flex',gap:12,marginBottom:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'}}>
         <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center'}}>
           <select value={idx} onChange={e=>setSelectedHousehold(parseInt(e.target.value))} style={{background:'rgba(0,212,255,0.08)',border:'1px solid rgba(0,212,255,0.2)',color:'#e0f4ff',fontSize:10,padding:'6px 12px',borderRadius:4,minWidth:isMobile?'100%':200}}>
@@ -500,14 +473,14 @@ function PageDetail() {
 
       <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 1fr',gap:12}}>
         <Panel style={{padding:14}}>
-          <ST>Hourly Consumption Today</ST>
+          <SectionTitle>Hourly Consumption Today</SectionTitle>
           <div style={{height:160}}>
             <Line data={{labels:Array.from({length:24},(_,i)=>`${i}h`),datasets:[{data:hourData,borderColor:'#00d4ff',backgroundColor:'rgba(0,212,255,0.08)',fill:true,tension:0.4,pointRadius:2,borderWidth:2,pointBackgroundColor:hourData.map(v=>v>4?'#ff4444':'#00d4ff')}]}} options={CHART_DEFAULTS}/>
           </div>
         </Panel>
 
         <Panel style={{padding:14}}>
-          <ST>Appliance Breakdown</ST>
+          <SectionTitle>Appliance Breakdown</SectionTitle>
           <div style={{height:160}}>
             <Doughnut data={(() => {
               const apps=hh.type==='Residential'?[['AC',35],['Heating',20],['Lighting',15],['Appliances',18],['Misc',12]]:hh.type==='Commercial'?[['HVAC',42],['Lighting',28],['Equipment',20],['Misc',10]]:[['Machinery',58],['HVAC',18],['Lighting',12],['Office',7],['Misc',5]]
@@ -517,7 +490,7 @@ function PageDetail() {
         </Panel>
 
         <Panel style={{padding:14}}>
-          <ST>ML Model Predictions</ST>
+          <SectionTitle>ML Model Predictions</SectionTitle>
           {[
             ['DEMAND FORECAST (LSTM)',`Peak: 18:00–20:00 tonight · +${(sr(idx,1)*1.5+0.2).toFixed(1)} kWh vs yesterday`],
             ['PEAK CLASSIFIER (XGBOOST)',`Peak probability: ${peakProb}% · ${peakProb>70?'⚠ HIGH RISK':peakProb>50?'⚡ ELEVATED':'✓ LOW RISK'}`],
@@ -532,7 +505,7 @@ function PageDetail() {
         </Panel>
 
         <Panel style={{padding:14}}>
-          <ST>Billing History (6M)</ST>
+          <SectionTitle>Billing History (6M)</SectionTitle>
           <div style={{height:160}}>
             <Bar data={{labels:['Oct','Nov','Dec','Jan','Feb','Mar'],datasets:[{data:[0,1,2,3,4,5].map(i=>Math.round(billEst*(0.8+sr(idx,i)*0.4))),backgroundColor:'rgba(0,255,204,0.25)',borderColor:'#00ffcc',borderWidth:1.5}]}} options={{...CHART_DEFAULTS,scales:{x:CHART_DEFAULTS.scales.x,y:{...CHART_DEFAULTS.scales.y,ticks:{...CHART_DEFAULTS.scales.y.ticks,callback:v=>'₹'+v.toLocaleString()}}}}}/>
           </div>
@@ -560,7 +533,7 @@ function PageEfficiency() {
 
   return (
     <div style={{padding:16}}>
-      <ST>Efficiency Scorecard — All Households</ST>
+      <SectionTitle>Efficiency Scorecard — All Households</SectionTitle>
       <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:14}}>
         <Stat label="Green (71–100)" value={String(greenCount)} unit="Households" color="#00ff88"/>
         <Stat label="Amber (40–70)" value={String(amberCount)} unit="Households" color="#ffaa00"/>
@@ -644,7 +617,7 @@ function PageStress() {
 
   return (
     <div style={{padding:16}}>
-      <ST>Grid Stress Monitor</ST>
+      <SectionTitle>Grid Stress Monitor</SectionTitle>
       <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 300px',gap:12}}>
         <div>
           <Panel style={{padding:20,textAlign:'center',marginBottom:12}}>
@@ -694,7 +667,7 @@ function PageStress() {
             {safeGridPulse && <div style={{marginTop:8,fontSize:10,color:'rgba(224,244,255,0.5)'}}>Live: {safeGridPulse.active_anomalies} active anomalies · Peak: HH-{String(safeGridPulse.peak_household_id).padStart(2,'0')}</div>}
           </Panel>
           <Panel style={{padding:14}}>
-            <ST>24H Stress Trend</ST>
+            <SectionTitle>24H Stress Trend</SectionTitle>
             <div style={{height:100,display:'grid',gridTemplateColumns:'repeat(24,minmax(0,1fr))',gap:4,alignItems:'end'}}>
               {stressData.map((value, index) => {
                 const barColor = value >= 90 ? '#ff4444' : value >= 75 ? '#ff8800' : value >= 50 ? '#ffaa00' : '#00ff88'

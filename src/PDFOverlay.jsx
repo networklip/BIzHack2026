@@ -2,7 +2,6 @@
  * GridPulse — PDF Generation Overlay + trigger hook
  */
 import { useState, useCallback } from 'react'
-import { generatePDFReport } from './pdfReport'
 import { toast } from './hooks/useToast'
 
 export function usePDFReport() {
@@ -16,6 +15,7 @@ export function usePDFReport() {
     setProgress(0)
     setError(null)
     try {
+      const { generatePDFReport } = await import('./pdfReport')
       await generatePDFReport(hhIdx, (stepMsg, pct) => {
         setStep(stepMsg)
         setProgress(pct)

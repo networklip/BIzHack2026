@@ -142,7 +142,7 @@ function PodiumBlock({ rank, household, animating }) {
 }
 
 export default function PageLeaderboard() {
-  const { liveReadings } = useGridStore()
+  const liveReadings = useGridStore(s => s.liveReadings)
   const [metric, setMetric] = useState('effScore')
   const [animating, setAnimating] = useState(false)
   const [sortCol, setSortCol] = useState('effScore')

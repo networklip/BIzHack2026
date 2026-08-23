@@ -347,7 +347,11 @@ function CityMarker({ city, mode, isSelected, isHovered, isDimmed, onSelect, onH
 
 export default function PageGlobe() {
   const navigate = useNavigate()
-  const { liveReadings, gridPulse, kpis, alerts, setPage } = useGridStore()
+  const liveReadings = useGridStore(s => s.liveReadings)
+  const gridPulse = useGridStore(s => s.gridPulse)
+  const kpis = useGridStore(s => s.kpis)
+  const alerts = useGridStore(s => s.alerts)
+  const setPage = useGridStore(s => s.setPage)
   const [selectedRegion, setSelectedRegion] = useState('All')
   const [metricMode, setMetricMode] = useState('load')
   const [selectedCity, setSelectedCity] = useState(null)

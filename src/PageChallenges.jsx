@@ -253,7 +253,7 @@ function CollectiveRing({ challenge }) {
 }
 
 export default function PageChallenges() {
-  const { liveReadings } = useGridStore()
+  const liveReadings = useGridStore(s => s.liveReadings)
   const [activeChallenge, setActiveChallenge] = useState(CHALLENGES[0])
   const [carouselIdx, setCarouselIdx] = useState(0)
   const [liveEvents, setLiveEvents] = useState(LIVE_EVENTS)

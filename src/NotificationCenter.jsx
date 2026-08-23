@@ -17,7 +17,10 @@ const SEVERITY_ICON = { critical: '🔴', warning: '⚠️', info: 'ℹ️' }
 const SEVERITY_COLOR = { critical: '#ff4444', warning: '#ffaa00', info: '#00d4ff' }
 
 export function NotificationBell() {
-  const { notifications, notifDrawerOpen, setNotifDrawerOpen, getUnreadCount } = useGridStore()
+  const notifications = useGridStore(s => s.notifications)
+  const notifDrawerOpen = useGridStore(s => s.notifDrawerOpen)
+  const setNotifDrawerOpen = useGridStore(s => s.setNotifDrawerOpen)
+  const getUnreadCount = useGridStore(s => s.getUnreadCount)
   const unread = getUnreadCount()
 
   return (
@@ -75,10 +78,15 @@ export function NotificationBell() {
 }
 
 function NotificationDrawer() {
-  const {
-    notifications, notifDrawerOpen, setNotifDrawerOpen,
-    notifTab, setNotifTab, markAllRead, dismissNotif, setPage, theme,
-  } = useGridStore()
+  const notifications = useGridStore(s => s.notifications)
+  const notifDrawerOpen = useGridStore(s => s.notifDrawerOpen)
+  const setNotifDrawerOpen = useGridStore(s => s.setNotifDrawerOpen)
+  const notifTab = useGridStore(s => s.notifTab)
+  const setNotifTab = useGridStore(s => s.setNotifTab)
+  const markAllRead = useGridStore(s => s.markAllRead)
+  const dismissNotif = useGridStore(s => s.dismissNotif)
+  const setPage = useGridStore(s => s.setPage)
+  const theme = useGridStore(s => s.theme)
 
   const drawerRef = useRef()
 

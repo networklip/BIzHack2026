@@ -77,7 +77,12 @@ function Toast({ msg }) {
 }
 
 export default function PageProfile() {
-  const { settings, updateSettings, clearChat, theme, toggleTheme, chatHistory } = useGridStore()
+  const settings = useGridStore(s => s.settings)
+  const updateSettings = useGridStore(s => s.updateSettings)
+  const clearChat = useGridStore(s => s.clearChat)
+  const theme = useGridStore(s => s.theme)
+  const toggleTheme = useGridStore(s => s.toggleTheme)
+  const chatHistory = useGridStore(s => s.chatHistory)
   const [toast, setToast] = useState('')
   const [confirmClear, setConfirmClear] = useState(false)
   const [editMode, setEditMode] = useState(false)

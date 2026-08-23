@@ -68,7 +68,9 @@ const AmbientParticles = memo(function AmbientParticles({ speed=1, count=PARTICL
 // ─── PAGE 1: Hero ─────────────────────────────────────────────────────────────
 function PageHero() {
   const { isMobile, isTablet } = useViewport()
-  const { kpis, alerts, setPage } = useGridStore()
+  const kpis = useGridStore(s => s.kpis)
+  const alerts = useGridStore(s => s.alerts)
+  const setPage = useGridStore(s => s.setPage)
   const safeKpis = normalizeKpis(kpis)
   const householdCount = HH.length
   const hourlyReadings = householdCount * 24 * 60
@@ -113,7 +115,14 @@ function PageHero() {
 // ─── PAGE 2: City ─────────────────────────────────────────────────────────────
 function PageCity() {
   const { isTablet } = useViewport()
-  const { filters, setFilter, setTimelineMode, setTimelineHour, wsConnected, gridPulse, getLiveKwh, focusedCityId } = useGridStore()
+  const filters = useGridStore(s => s.filters)
+  const setFilter = useGridStore(s => s.setFilter)
+  const setTimelineMode = useGridStore(s => s.setTimelineMode)
+  const setTimelineHour = useGridStore(s => s.setTimelineHour)
+  const wsConnected = useGridStore(s => s.wsConnected)
+  const gridPulse = useGridStore(s => s.gridPulse)
+  const getLiveKwh = useGridStore(s => s.getLiveKwh)
+  const focusedCityId = useGridStore(s => s.focusedCityId)
   const safeGridPulse = normalizeGridPulse(gridPulse)
 
   const cityName = focusedCityId ? (CITY_BLUEPRINTS.find(c => c.id === focusedCityId)?.name || 'CITY').toUpperCase() : 'CITY'
@@ -373,7 +382,8 @@ function PageHeatmap() {
 // ─── PAGE 5: Comparison ───────────────────────────────────────────────────────
 function PageComparison() {
   const { isMobile, isTablet } = useViewport()
-  const { setPage, setSelectedHousehold } = useGridStore()
+  const setPage = useGridStore(s => s.setPage)
+  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
   const avg = HH.reduce((a,h)=>a+h.avgKwh,0)/HH.length
   const highestConsumer = HH.reduce((best, hh) => (hh.avgKwh > best.avgKwh ? hh : best), HH[0])
   const mostEfficient = HH.reduce((best, hh) => (hh.effScore > best.effScore ? hh : best), HH[0])
@@ -432,7 +442,9 @@ function PageComparison() {
 // ─── PAGE 6: Detail ───────────────────────────────────────────────────────────
 function PageDetail() {
   const { isMobile, isTablet } = useViewport()
-  const { selectedHousehold, setSelectedHousehold, liveReadings } = useGridStore()
+  const selectedHousehold = useGridStore(s => s.selectedHousehold)
+  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
+  const liveReadings = useGridStore(s => s.liveReadings)
   const { generating, progress, step, generate } = usePDFReport()
   const idx = selectedHousehold ?? 0
   const hh = HH[idx]
@@ -518,7 +530,8 @@ function PageDetail() {
 // ─── PAGE 7: Efficiency ───────────────────────────────────────────────────────
 function PageEfficiency() {
   const { isMobile, isTablet } = useViewport()
-  const { setPage, setSelectedHousehold } = useGridStore()
+  const setPage = useGridStore(s => s.setPage)
+  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
   // Sparkline data per household (7-day scores)
   const getSparkline = (idx) => Array.from({length:7},(_,d)=>HH[idx].effScore+Math.round((sr(idx,d)-0.5)*8))
   const greenCount = HH.filter((hh) => hh.effScore >= 71).length
@@ -596,7 +609,12 @@ function PageEfficiency() {
 // ─── PAGE 8: Grid Stress ──────────────────────────────────────────────────────
 function PageStress() {
   const { isTablet } = useViewport()
-  const { kpis, alerts, gridPulse, acknowledgeAlert, resolveAlert, reopenAlert } = useGridStore()
+  const kpis = useGridStore(s => s.kpis)
+  const alerts = useGridStore(s => s.alerts)
+  const gridPulse = useGridStore(s => s.gridPulse)
+  const acknowledgeAlert = useGridStore(s => s.acknowledgeAlert)
+  const resolveAlert = useGridStore(s => s.resolveAlert)
+  const reopenAlert = useGridStore(s => s.reopenAlert)
   const safeKpis = normalizeKpis(kpis)
   const safeGridPulse = normalizeGridPulse(gridPulse)
   const stress = safeGridPulse ? Math.round(safeGridPulse.grid_stress_pct) : Math.round(safeKpis.grid_stress)
@@ -776,15 +794,31 @@ const PAGE_MAP = {
 }
 
 function Layout({ children }) {
-  const {
-    kpis, alerts, setKpis, sanitizeAlerts, wsConnected,
-    theme, toggleTheme, pageTransition,
-    demoMode, toggleDemoMode,
-    settings, setNavigate, setPage, syncCurrentPage,
-    filters, setFilter, selectedHousehold, setSelectedHousehold,
-    timelineMode, timelinePlaying, setTimelineMode, setTimelineHour,
-    focusedCityId, setFocusedCityId, setCommandPaletteOpen,
-  } = useGridStore()
+  const kpis = useGridStore(s => s.kpis)
+  const alerts = useGridStore(s => s.alerts)
+  const setKpis = useGridStore(s => s.setKpis)
+  const sanitizeAlerts = useGridStore(s => s.sanitizeAlerts)
+  const wsConnected = useGridStore(s => s.wsConnected)
+  const theme = useGridStore(s => s.theme)
+  const toggleTheme = useGridStore(s => s.toggleTheme)
+  const pageTransition = useGridStore(s => s.pageTransition)
+  const demoMode = useGridStore(s => s.demoMode)
+  const toggleDemoMode = useGridStore(s => s.toggleDemoMode)
+  const settings = useGridStore(s => s.settings)
+  const setNavigate = useGridStore(s => s.setNavigate)
+  const setPage = useGridStore(s => s.setPage)
+  const syncCurrentPage = useGridStore(s => s.syncCurrentPage)
+  const filters = useGridStore(s => s.filters)
+  const setFilter = useGridStore(s => s.setFilter)
+  const selectedHousehold = useGridStore(s => s.selectedHousehold)
+  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
+  const timelineMode = useGridStore(s => s.timelineMode)
+  const timelinePlaying = useGridStore(s => s.timelinePlaying)
+  const setTimelineMode = useGridStore(s => s.setTimelineMode)
+  const setTimelineHour = useGridStore(s => s.setTimelineHour)
+  const focusedCityId = useGridStore(s => s.focusedCityId)
+  const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
+  const setCommandPaletteOpen = useGridStore(s => s.setCommandPaletteOpen)
 
   const navigate = useNavigate()
   const location = useLocation()

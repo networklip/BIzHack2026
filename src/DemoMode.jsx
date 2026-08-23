@@ -21,7 +21,13 @@ const DEMO_CAPTIONS = [
 ]
 
 export function DemoModeTour() {
-  const { demoMode, demoPage, currentPage, setPage, advanceDemoPage, addMessage, setChatOpen } = useGridStore()
+  const demoMode = useGridStore(s => s.demoMode)
+  const demoPage = useGridStore(s => s.demoPage)
+  const currentPage = useGridStore(s => s.currentPage)
+  const setPage = useGridStore(s => s.setPage)
+  const advanceDemoPage = useGridStore(s => s.advanceDemoPage)
+  const addMessage = useGridStore(s => s.addMessage)
+  const setChatOpen = useGridStore(s => s.setChatOpen)
   const timerRef = useRef(null)
   const idleRef = useRef(null)
   const pausedRef = useRef(false)

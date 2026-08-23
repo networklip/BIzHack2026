@@ -21,7 +21,11 @@ const STEPS = [
 ]
 
 export function OnboardingOverlay() {
-  const { onboardingSeen, dismissOnboarding, setCommandPaletteOpen, setPage, setTimelineMode } = useGridStore()
+  const onboardingSeen = useGridStore(s => s.onboardingSeen)
+  const dismissOnboarding = useGridStore(s => s.dismissOnboarding)
+  const setCommandPaletteOpen = useGridStore(s => s.setCommandPaletteOpen)
+  const setPage = useGridStore(s => s.setPage)
+  const setTimelineMode = useGridStore(s => s.setTimelineMode)
   const [step, setStep] = useState(0)
 
   if (onboardingSeen) return null

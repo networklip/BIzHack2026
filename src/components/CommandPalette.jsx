@@ -5,17 +5,15 @@ import { CITY_BLUEPRINTS } from '../data/globeWorldData'
 const ZONE_OPTIONS = ['all', 'North', 'South', 'East', 'West']
 
 export function CommandPalette() {
-  const {
-    commandPaletteOpen,
-    setCommandPaletteOpen,
-    setPage,
-    setFilter,
-    resetFilters,
-    toggleTheme,
-    setFocusedCityId,
-    setTimelineMode,
-    toggleTimelinePlaying,
-  } = useGridStore()
+  const commandPaletteOpen = useGridStore(s => s.commandPaletteOpen)
+  const setCommandPaletteOpen = useGridStore(s => s.setCommandPaletteOpen)
+  const setPage = useGridStore(s => s.setPage)
+  const setFilter = useGridStore(s => s.setFilter)
+  const resetFilters = useGridStore(s => s.resetFilters)
+  const toggleTheme = useGridStore(s => s.toggleTheme)
+  const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
+  const setTimelineMode = useGridStore(s => s.setTimelineMode)
+  const toggleTimelinePlaying = useGridStore(s => s.toggleTimelinePlaying)
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const inputRef = useRef(null)

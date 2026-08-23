@@ -4,7 +4,13 @@ import { CITY_BLUEPRINTS } from '../data/globeWorldData'
 import { useViewport } from '../hooks/useViewport'
 
 export function OperatorBriefing() {
-  const { kpis, alerts, filters, timelineMode, focusedCityId, clearFocusedCity, setPage } = useGridStore()
+  const kpis = useGridStore(s => s.kpis)
+  const alerts = useGridStore(s => s.alerts)
+  const filters = useGridStore(s => s.filters)
+  const timelineMode = useGridStore(s => s.timelineMode)
+  const focusedCityId = useGridStore(s => s.focusedCityId)
+  const clearFocusedCity = useGridStore(s => s.clearFocusedCity)
+  const setPage = useGridStore(s => s.setPage)
   const { isTablet } = useViewport()
 
   const openAlerts = Array.isArray(alerts) ? alerts.filter((alert) => alert.status !== 'resolved') : []

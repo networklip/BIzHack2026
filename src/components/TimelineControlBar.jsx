@@ -2,14 +2,12 @@ import { useGridStore } from '../store'
 import { useViewport } from '../hooks/useViewport'
 
 export function TimelineControlBar() {
-  const {
-    filters,
-    timelineMode,
-    timelinePlaying,
-    setTimelineMode,
-    toggleTimelinePlaying,
-    setTimelineHour,
-  } = useGridStore()
+  const filters = useGridStore(s => s.filters)
+  const timelineMode = useGridStore(s => s.timelineMode)
+  const timelinePlaying = useGridStore(s => s.timelinePlaying)
+  const setTimelineMode = useGridStore(s => s.setTimelineMode)
+  const toggleTimelinePlaying = useGridStore(s => s.toggleTimelinePlaying)
+  const setTimelineHour = useGridStore(s => s.setTimelineHour)
   const { isTablet } = useViewport()
 
   return (

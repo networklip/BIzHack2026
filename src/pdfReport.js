@@ -10,15 +10,12 @@ import { TARIFF_RATES } from './constants'
 function sr(s, i) { return Math.abs(Math.sin(s*9301+i*49297+233995))*0.5+0.5 }
 
 async function fetchAISummary(hh, period, avgComparison) {
-  const key = import.meta.env.VITE_CLAUDE_API_KEY
   const simulated = `${hh.name} shows a ${hh.effScore > 70 ? 'commendable' : 'concerning'} efficiency profile in the ${hh.zone} zone. Total consumption of ${(hh.avgKwh*24*30).toFixed(0)} kWh is ${Math.abs(avgComparison)}% ${avgComparison > 0 ? 'above' : 'below'} the regional baseline. We recommend ${hh.solar ? 'optimizing battery storage cycles' : 'investing in rooftop solar'} to further reduce peak-hour grid reliance and lower estimated monthly costs of ₹${(hh.avgKwh*24*30*5.5).toFixed(0)}.`
 
-  if (!key || key === '') return simulated
-
   try {
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    const resp = await fetch('/api/claude', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: 'claude-sonnet-4-20250514',
         max_tokens: 200,

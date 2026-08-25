@@ -7,7 +7,6 @@ import { useState, useRef, useEffect } from 'react'
 import { useGridStore } from './store'
 import { toast } from './hooks/useToast'
 
-const CLAUDE_API_KEY = import.meta.env.VITE_CLAUDE_API_KEY || ''
 const CLAUDE_MODEL = 'claude-sonnet-4-20250514'
 
 const SUGGESTIONS = [
@@ -192,29 +191,25 @@ export default function AIChatBubble() {
       messages.push({ role: 'user', content: text })
 
       let rawContent = ''
-      
-      if (!CLAUDE_API_KEY || CLAUDE_API_KEY === '') {
-        // Use simulation for demo if no key
+
+      try {
+        const response = await fetch('/api/claude', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: CLAUDE_MODEL,
+            max_tokens: 1000,
+            system: systemPrompt,
+            messages,
+          }),
+        })
+        if (!response.ok) throw new Error(`Claude API returned ${response.status}`)
+        const data = await response.json()
+        rawContent = data.content?.[0]?.text || simulateAIResponse(text, context)
+      } catch (e) {
+        // No AI backend configured on this deployment (e.g. static/self-hosted) — fall back to simulation
         await new Promise(r => setTimeout(r, 1000 + Math.random() * 1000))
         rawContent = simulateAIResponse(text, context)
-      } else {
-        try {
-          const response = await fetch('https://api.anthropic.com/v1/messages', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-api-key': CLAUDE_API_KEY, 'anthropic-version': '2023-06-01' },
-            body: JSON.stringify({
-              model: CLAUDE_MODEL,
-              max_tokens: 1000,
-              system: systemPrompt,
-              messages,
-            }),
-          })
-          if (!response.ok) throw new Error(`Claude API returned ${response.status}`)
-          const data = await response.json()
-          rawContent = data.content?.[0]?.text || simulateAIResponse(text, context)
-        } catch (e) {
-          rawContent = simulateAIResponse(text, context)
-        }
       }
 
       // Try to parse as action JSON
@@ -245,7 +240,7 @@ export default function AIChatBubble() {
     } catch (err) {
       addMessage({
         role: 'assistant',
-        content: `⚠️ API error: ${err.message}. Please check your CLAUDE_API_KEY in .env`,
+        content: `⚠️ Something went wrong processing that request: ${err.message}`,
         timestamp: new Date().toISOString(),
         page: currentPage,
       })
@@ -270,21 +265,21 @@ export default function AIChatBubble() {
     <>
       {/* Chat Panel */}
       {open && (
-        <div style={{
+        <div role="dialog" aria-modal="true" aria-label="GridPulse AI Assistant" style={{
           position: 'fixed',
           bottom: '96px',
-          right: '28px',
-          width: '400px',
-          height: '520px',
+          right: '16px',
+          width: 'min(400px, calc(100vw - 32px))',
+          height: 'min(520px, calc(100vh - 132px))',
           background: 'rgba(5, 10, 20, 0.92)',
           backdropFilter: 'blur(16px)',
           WebkitBackdropFilter: 'blur(16px)',
           border: '1px solid rgba(0,212,255,0.3)',
-          borderRadius: '16px',
+          borderRadius: '8px',
           display: 'flex',
           flexDirection: 'column',
-          zIndex: 9998,
-          boxShadow: '0 0 40px rgba(0,212,255,0.12), 0 20px 60px rgba(0,0,0,0.6)',
+          zIndex: 9990,
+          boxShadow: '0 0 40px rgba(0,212,255,0.12), 0 20px 60px rgba(2,10,20,0.6)',
           overflow: 'hidden',
           animation: 'slideUp 0.3s cubic-bezier(0.34,1.56,0.64,1)',
         }}>
@@ -311,7 +306,7 @@ export default function AIChatBubble() {
                 online
               </span>
             </div>
-            <button onClick={() => setOpen(false)} style={{
+            <button onClick={() => setOpen(false)} aria-label="Close chat" style={{
               background: 'transparent', border: 'none', color: 'rgba(224,244,255,0.4)',
               cursor: 'pointer', fontSize: '18px', lineHeight: 1, padding: '2px 6px',
               borderRadius: '4px',
@@ -319,7 +314,7 @@ export default function AIChatBubble() {
           </div>
 
           {/* Messages */}
-          <div style={{
+          <div aria-live="polite" style={{
             flex: 1,
             overflowY: 'auto',
             padding: '12px',
@@ -355,7 +350,7 @@ export default function AIChatBubble() {
                 }}>
                   {msg.content}
                   <div title={new Date(msg.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}
-                    style={{ fontSize: '9px', color: 'rgba(224,244,255,0.25)', marginTop: '4px', textAlign: msg.role === 'user' ? 'right' : 'left' }}>
+                    style={{ fontSize: '9px', color: 'rgba(224,244,255,0.4)', marginTop: '4px', textAlign: msg.role === 'user' ? 'right' : 'left' }}>
                     {new Date(msg.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST · {msg.page}
                   </div>
                 </div>
@@ -443,6 +438,7 @@ export default function AIChatBubble() {
             <button
               onClick={() => sendMessage(input)}
               disabled={loading || !input.trim()}
+              aria-label="Send message"
               style={{
                 background: loading || !input.trim() ? 'rgba(0,212,255,0.1)' : 'rgba(0,212,255,0.25)',
                 border: '1px solid rgba(0,212,255,0.4)',
@@ -461,7 +457,7 @@ export default function AIChatBubble() {
           <div style={{
             textAlign: 'center',
             fontSize: '9px',
-            color: 'rgba(224,244,255,0.2)',
+            color: 'rgba(224,244,255,0.35)',
             padding: '6px 0 10px',
             letterSpacing: '0.5px',
           }}>
@@ -495,6 +491,8 @@ export default function AIChatBubble() {
         onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.1)'}
         onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
         title="GridPulse AI Assistant"
+        aria-label={open ? 'Close GridPulse AI Assistant' : 'Open GridPulse AI Assistant'}
+        aria-expanded={open}
       >
         ⚡
         {proactiveBadge > 0 && (

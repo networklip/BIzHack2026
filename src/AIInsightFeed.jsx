@@ -17,8 +17,6 @@ const FALLBACK_INSIGHTS = [
 ]
 
 async function fetchInsights(kpis, alerts) {
-  const key = import.meta.env.VITE_CLAUDE_API_KEY
-  
   // Rotating simulated insights
   const simulated = [
     ...FALLBACK_INSIGHTS,
@@ -26,12 +24,10 @@ async function fetchInsights(kpis, alerts) {
     { icon: '📉', text: `Total consumption today: ${kpis.total_kwh.toFixed(0)} kWh (within 5% of forecast)`, color: '#00ff88' },
   ].sort(() => Math.random() - 0.5).slice(0, 5)
 
-  if (!key || key === '') return simulated
-
   try {
-    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+    const resp = await fetch('/api/claude', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: 'claude-sonnet-4-20250514',
         max_tokens: 400,

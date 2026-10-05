@@ -4,6 +4,7 @@
  */
 import { useRef, useEffect } from 'react'
 import { useGridStore } from './store'
+import { HOUSEHOLDS } from './data/households'
 
 function timeAgo(iso) {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000
@@ -20,13 +21,14 @@ export function NotificationBell() {
   const notifications = useGridStore(s => s.notifications)
   const notifDrawerOpen = useGridStore(s => s.notifDrawerOpen)
   const setNotifDrawerOpen = useGridStore(s => s.setNotifDrawerOpen)
-  const getUnreadCount = useGridStore(s => s.getUnreadCount)
-  const unread = getUnreadCount()
+  const unread = notifications.filter((n) => !n.read).length
 
   return (
     <>
       <button
         onClick={() => setNotifDrawerOpen(!notifDrawerOpen)}
+        aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ''}`}
+        aria-expanded={notifDrawerOpen}
         style={{
           position: 'relative',
           background: notifDrawerOpen ? 'rgba(0,212,255,0.12)' : 'transparent',
@@ -86,7 +88,9 @@ function NotificationDrawer() {
   const markAllRead = useGridStore(s => s.markAllRead)
   const dismissNotif = useGridStore(s => s.dismissNotif)
   const setPage = useGridStore(s => s.setPage)
-  const theme = useGridStore(s => s.theme)
+  const openHousehold = useGridStore(s => s.openHousehold)
+  const markRead = useGridStore(s => s.markRead)
+  const clearNotifications = useGridStore(s => s.clearNotifications)
 
   const drawerRef = useRef()
 
@@ -96,16 +100,31 @@ function NotificationDrawer() {
         setNotifDrawerOpen(false)
       }
     }
+    function handleKey(e) {
+      if (notifDrawerOpen && e.key === 'Escape') setNotifDrawerOpen(false)
+    }
     document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKey)
+    }
   }, [notifDrawerOpen, setNotifDrawerOpen])
 
-  const isDark = theme === 'dark'
-  const bg = isDark ? 'rgba(5,10,20,0.97)' : 'rgba(240,244,255,0.97)'
-  const border = isDark ? 'rgba(0,212,255,0.2)' : 'rgba(0,102,204,0.2)'
-  const textPrimary = isDark ? '#e0f4ff' : '#0a0a1a'
-  const textMuted = isDark ? 'rgba(224,244,255,0.45)' : 'rgba(0,0,0,0.45)'
-  const cardBg = isDark ? 'rgba(255,255,255,0.04)' : '#fff'
+  const bg = 'rgba(5,10,20,0.97)'
+  const border = 'rgba(0,212,255,0.2)'
+  const textPrimary = '#e0f4ff'
+  const textMuted = 'rgba(224,244,255,0.6)'
+  const cardBg = 'rgba(255,255,255,0.04)'
+
+  // Jump to the most specific place: the household if we know it, else the relevant page.
+  function viewNotification(n) {
+    markRead(n.id)
+    const idx = HOUSEHOLDS.findIndex((h) => h.id === n.hh)
+    if (idx >= 0 && n.type !== 'CHALLENGE') openHousehold(idx)
+    else setPage(n.type === 'CHALLENGE' ? 'challenges' : n.severity === 'critical' ? 'stress' : 'analytics')
+    setNotifDrawerOpen(false)
+  }
 
   const filtered = notifications.filter((n) => {
     if (notifTab === 'all') return true
@@ -120,11 +139,14 @@ function NotificationDrawer() {
   return (
     <div
       ref={drawerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Notifications"
       style={{
         position: 'fixed',
         top: 52,
         right: 0,
-        width: 380,
+        width: 'min(380px, 100vw)',
         height: 'calc(100vh - 52px)',
         background: bg,
         backdropFilter: 'blur(16px)',
@@ -132,8 +154,8 @@ function NotificationDrawer() {
         zIndex: 500,
         display: 'flex',
         flexDirection: 'column',
-        animation: 'slideInRight 0.3s cubic-bezier(0.34,1.56,0.64,1)',
-        boxShadow: '-8px 0 32px rgba(0,0,0,0.4)',
+        animation: 'slideInRight 0.25s ease-out',
+        boxShadow: '-8px 0 32px rgba(2,10,20,0.5), 0 0 24px rgba(0,212,255,0.06)',
       }}
     >
       {/* Header */}
@@ -142,15 +164,26 @@ function NotificationDrawer() {
           <span style={{ fontFamily: 'Orbitron, monospace', fontSize: 12, fontWeight: 700, color: '#00d4ff', letterSpacing: 1 }}>
             🔔 NOTIFICATIONS
           </span>
-          <button onClick={markAllRead} style={{
-            background: 'transparent', border: '1px solid rgba(0,212,255,0.2)',
-            color: '#00d4ff', fontSize: 9, padding: '3px 8px', borderRadius: 4, cursor: 'pointer',
-            letterSpacing: 0.5,
-          }}>MARK ALL READ</button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button onClick={markAllRead} style={{
+              background: 'transparent', border: '1px solid rgba(0,212,255,0.25)',
+              color: '#00d4ff', fontSize: 10, padding: '4px 9px', borderRadius: 4, cursor: 'pointer',
+              letterSpacing: 0.5,
+            }}>MARK ALL READ</button>
+            {notifications.length > 0 && (
+              <button onClick={clearNotifications} style={{
+                background: 'transparent', border: '1px solid rgba(255,68,68,0.3)',
+                color: '#ff6b6b', fontSize: 10, padding: '4px 9px', borderRadius: 4, cursor: 'pointer',
+                letterSpacing: 0.5,
+              }}>CLEAR</button>
+            )}
+          </div>
         </div>
         {/* Tabs */}
         <div style={{ display: 'flex', gap: 4 }}>
-          {['all', 'critical', 'warning', 'info'].map((tab) => (
+          {['all', 'critical', 'warning', 'info'].map((tab) => {
+            const count = tab === 'all' ? notifications.length : notifications.filter((n) => n.severity === tab).length
+            return (
             <button key={tab} onClick={() => setNotifTab(tab)} style={{
               background: notifTab === tab ? 'rgba(0,212,255,0.15)' : 'transparent',
               border: `1px solid ${notifTab === tab ? '#00d4ff' : 'rgba(0,212,255,0.1)'}`,
@@ -158,8 +191,8 @@ function NotificationDrawer() {
               fontSize: 9, padding: '3px 8px', borderRadius: 3, cursor: 'pointer',
               textTransform: 'uppercase', letterSpacing: 0.5, fontWeight: 600,
               transition: 'all 0.2s',
-            }}>{tab}</button>
-          ))}
+            }}>{tab} {count}</button>
+          )})}
         </div>
       </div>
 
@@ -169,11 +202,12 @@ function NotificationDrawer() {
           <div style={{ textAlign: 'center', padding: '60px 20px', color: textMuted }}>
             <div style={{ fontSize: 32, marginBottom: 8 }}>✅</div>
             <div style={{ fontSize: 12 }}>All clear — no notifications</div>
+            <button onClick={() => { setPage('profile'); setNotifDrawerOpen(false) }} style={{ marginTop: 10, background: 'none', border: 'none', color: '#00d4ff', fontSize: 11, cursor: 'pointer', textDecoration: 'underline' }}>Notification settings</button>
           </div>
         ) : (
           filtered.map((n) => (
             <div key={n.id} style={{
-              background: n.read ? cardBg : isDark ? 'rgba(0,212,255,0.06)' : 'rgba(0,102,204,0.06)',
+              background: n.read ? cardBg : 'rgba(0,212,255,0.06)',
               border: `1px solid ${n.read ? border : SEVERITY_COLOR[n.severity] + '44'}`,
               borderRadius: 8,
               padding: '10px 12px',
@@ -199,10 +233,7 @@ function NotificationDrawer() {
                     </div>
                     <div style={{ display: 'flex', gap: 8, marginTop: 6, alignItems: 'center' }}>
                       <span style={{ fontSize: 9, color: textMuted }}>{timeAgo(n.timestamp)}</span>
-                      <button onClick={() => {
-                        setPage(n.severity === 'critical' ? 'stress' : 'analytics')
-                        setNotifDrawerOpen(false)
-                      }} style={{
+                      <button onClick={() => viewNotification(n)} style={{
                         background: 'transparent', border: `1px solid ${SEVERITY_COLOR[n.severity]}44`,
                         color: SEVERITY_COLOR[n.severity], fontSize: 8, padding: '2px 7px',
                         borderRadius: 3, cursor: 'pointer', letterSpacing: 0.5,
@@ -210,7 +241,7 @@ function NotificationDrawer() {
                     </div>
                   </div>
                 </div>
-                <button onClick={() => dismissNotif(n.id)} style={{
+                <button onClick={() => dismissNotif(n.id)} aria-label="Dismiss notification" style={{
                   background: 'transparent', border: 'none', color: textMuted,
                   cursor: 'pointer', fontSize: 14, padding: '0 2px', flexShrink: 0,
                   lineHeight: 1,

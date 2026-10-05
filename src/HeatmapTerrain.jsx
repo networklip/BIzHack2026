@@ -3,40 +3,17 @@
  * PlaneGeometry with vertex displacement = kWh intensity
  * Bloom post-processing, OrbitControls with damping
  */
-import { useRef, useMemo, useState, useCallback, useEffect } from 'react'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { useRef, useMemo, useState, useEffect } from 'react'
+import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls, Text } from '@react-three/drei'
-import { EffectComposer, Bloom, ChromaticAberration } from '@react-three/postprocessing'
+import { EffectComposer, Bloom } from '@react-three/postprocessing'
 import * as THREE from 'three'
+import { getWeeklyKwh } from './utils/gridMath'
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const TERRAIN_EMISSIVE = new THREE.Color(0.1, 0.1, 0.1)
+
+export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const HOURS = Array.from({ length: 24 }, (_, i) => i)
-
-function seededRand(seed, i) {
-  return Math.abs(Math.sin(seed * 9301 + i * 49297 + 233995)) * 0.5 + 0.5
-}
-
-function getHourlyKwh(hhType, hour, dayOfWeek, hasSolar) {
-  let base
-  if (hhType === 'Industrial') {
-    base = 9 + Math.sin(hour * 0.5) * 2
-    if (hour === 6 || hour === 14 || hour === 22) base += 3
-  } else if (hhType === 'Commercial') {
-    base = hour < 8 || hour > 20 ? 0.5
-      : hour < 10 ? (hour - 8) * 2.5
-      : hour <= 16 ? 5 + seededRand(2, hour) * 3
-      : Math.max(0.5, (20 - hour) * 0.9)
-    if (dayOfWeek >= 5) base *= 0.6
-  } else {
-    base = 1 <= hour && hour <= 5 ? 0.3 + seededRand(1, hour) * 0.5
-      : 7 <= hour && hour <= 9 ? 2.5 + seededRand(1, hour) * 1.5
-      : 12 <= hour && hour <= 14 ? 1.5 + seededRand(1, hour)
-      : 18 <= hour && hour <= 22 ? 3.0 + seededRand(1, hour) * 2.5
-      : 1.0 + seededRand(1, hour)
-    if (hasSolar && 9 <= hour && hour <= 17) base *= 0.8
-  }
-  return Math.max(0.1, base * (0.9 + seededRand(hour, dayOfWeek) * 0.2))
-}
 
 function kwhToColor(kwh, maxKwh = 15) {
   const t = Math.min(kwh / maxKwh, 1)
@@ -57,8 +34,8 @@ function kwhToColor(kwh, maxKwh = 15) {
 
 function TerrainMesh({ hhType, hasSolar, onHover }) {
   const meshRef = useRef()
-  const [spring, setSpring] = useState(0)
   const springRef = useRef(0)
+  const lastDataRef = useRef(null)
 
   // Build grid data
   const gridData = useMemo(() => {
@@ -66,7 +43,7 @@ function TerrainMesh({ hhType, hasSolar, onHover }) {
     for (let d = 0; d < 7; d++) {
       const row = []
       for (let h = 0; h < 24; h++) {
-        row.push(getHourlyKwh(hhType, h, d, hasSolar))
+        row.push(getWeeklyKwh(hhType, h, d, hasSolar))
       }
       data.push(row)
     }
@@ -74,6 +51,14 @@ function TerrainMesh({ hhType, hasSolar, onHover }) {
   }, [hhType, hasSolar])
 
   const maxKwh = useMemo(() => Math.max(...gridData.flat()), [gridData])
+
+  // Map a world-space hit point back to the (day, hour) cell it sits over.
+  function cellAt(point) {
+    const h = Math.round((point.x / 12 + 0.5) * 23)
+    const d = Math.round((point.z / 4 + 0.5) * 6)
+    if (h < 0 || h > 23 || d < 0 || d > 6) return null
+    return { day: d, hour: h, kwh: gridData[d][h] }
+  }
 
   // Build geometry with vertex colors
   const { positions, colors, indices } = useMemo(() => {
@@ -113,12 +98,15 @@ function TerrainMesh({ hhType, hasSolar, onHover }) {
     return { positions, colors, indices }
   }, [gridData, maxKwh])
 
-  // Spring animation on mount
+  // Spring animation on mount — stops recomputing vertices once fully settled
   useFrame((_, delta) => {
-    if (springRef.current < 1) {
-      springRef.current = Math.min(1, springRef.current + delta * 0.9)
-      setSpring(springRef.current)
+    if (lastDataRef.current !== gridData) {
+      // New dataset (type/solar toggle) — replay the rise animation.
+      lastDataRef.current = gridData
+      springRef.current = 0
     }
+    if (springRef.current >= 1) return
+    springRef.current = Math.min(1, springRef.current + delta * 0.9)
 
     if (!meshRef.current) return
     const geo = meshRef.current.geometry
@@ -152,11 +140,16 @@ function TerrainMesh({ hhType, hasSolar, onHover }) {
   }, [geometry])
 
   return (
-    <mesh ref={meshRef} geometry={geometry} castShadow receiveShadow>
+    <mesh
+      ref={meshRef}
+      geometry={geometry}
+      onPointerMove={(e) => { e.stopPropagation(); onHover?.(cellAt(e.point)) }}
+      onPointerOut={() => onHover?.(null)}
+    >
       <meshStandardMaterial
         vertexColors
         side={THREE.DoubleSide}
-        emissive={new THREE.Color(0.1, 0.1, 0.1)}
+        emissive={TERRAIN_EMISSIVE}
         emissiveIntensity={0.5}
         roughness={0.3}
         metalness={0.6}
@@ -218,59 +211,74 @@ function GridLines() {
   )
 }
 
-export default function HeatmapTerrain({ hhType = 'Residential', hasSolar = false }) {
-  const [autoRotate, setAutoRotate] = useState(false)
+export default function HeatmapTerrain({ hhType = 'Residential', hasSolar = false, bloomIntensity = 1.5, dpr = [1, 1.5] }) {
+  const [hoverCell, setHoverCell] = useState(null)
+  const maxKwh = useMemo(() => {
+    let max = 0
+    for (let d = 0; d < 7; d++) for (let h = 0; h < 24; h++) max = Math.max(max, getWeeklyKwh(hhType, h, d, hasSolar))
+    return max
+  }, [hhType, hasSolar])
 
   return (
-    <div style={{ width: '100%', height: '360px', position: 'relative' }}>
+    <div style={{ width: '100%', height: 'min(360px, 60vw)', minHeight: 240, position: 'relative' }}>
       <Canvas
         camera={{ position: [8, 6, 8], fov: 45 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2 }}
-        style={{ background: 'transparent' }}
+        dpr={dpr}
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2, powerPreference: 'high-performance' }}
+        aria-label={`3D terrain heatmap of weekly ${hhType.toLowerCase()} consumption by day and hour`}
+        role="img"
+        style={{ background: 'transparent', touchAction: 'none' }}
       >
         <ambientLight intensity={0.4} />
         <directionalLight position={[5, 10, 5]} intensity={1.2} color="#00d4ff" />
         <pointLight position={[0, 5, 0]} intensity={0.8} color="#00ffcc" />
 
-        <TerrainMesh hhType={hhType} hasSolar={hasSolar} />
+        <TerrainMesh hhType={hhType} hasSolar={hasSolar} onHover={setHoverCell} />
         <AxisLabels />
         <GridLines />
 
-        <OrbitControls
-          enableDamping
-          dampingFactor={0.05}
-          minDistance={5}
-          maxDistance={30}
-          autoRotate={autoRotate}
-          autoRotateSpeed={0.5}
-          onStart={() => setAutoRotate(false)}
-        />
+        <OrbitControls enableDamping dampingFactor={0.05} minDistance={5} maxDistance={30} maxPolarAngle={Math.PI / 2.05} />
 
         <EffectComposer>
-          <Bloom
-            intensity={1.5}
-            luminanceThreshold={0.2}
-            luminanceSmoothing={0.9}
-            mipmapBlur
-          />
-          <ChromaticAberration offset={[0.002, 0.002]} />
+          <Bloom intensity={bloomIntensity} luminanceThreshold={0.2} luminanceSmoothing={0.9} mipmapBlur />
         </EffectComposer>
       </Canvas>
 
+      {/* Hover readout */}
+      <div aria-live="polite" style={{
+        position: 'absolute', left: 12, top: 12, padding: '6px 10px', borderRadius: 6,
+        background: 'rgba(2,12,24,0.85)', border: '1px solid rgba(0,212,255,0.25)',
+        fontSize: 11, color: '#e0f4ff', pointerEvents: 'none', minWidth: 150,
+        opacity: hoverCell ? 1 : 0.6, transition: 'opacity 0.2s',
+      }}>
+        {hoverCell ? (
+          <>
+            <span style={{ fontFamily: 'Orbitron, monospace', color: '#00ffcc' }}>{DAYS[hoverCell.day]} {String(hoverCell.hour).padStart(2, '0')}:00</span>
+            {' · '}
+            <span style={{ fontFamily: 'Orbitron, monospace', color: kwhToCss(hoverCell.kwh, maxKwh) }}>{hoverCell.kwh.toFixed(2)} kWh</span>
+          </>
+        ) : 'Hover the terrain to read a cell'}
+      </div>
+
       {/* Color legend */}
-      <div style={{
+      <div aria-hidden="true" style={{
         position: 'absolute', right: '12px', top: '20px',
         display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px',
       }}>
-        <div style={{ fontSize: '9px', color: '#ff4444', fontFamily: 'Orbitron, monospace' }}>15 kWh</div>
+        <div style={{ fontSize: '10px', color: '#ff4444', fontFamily: 'Orbitron, monospace' }}>{maxKwh.toFixed(1)} kWh</div>
         <div style={{
           width: '10px', height: '120px',
-          background: 'linear-gradient(to bottom, #ff4444, #ffaa00, #0044ff)',
+          background: 'linear-gradient(to bottom, #ff2a00, #ffab00, #0000ff)',
           borderRadius: '3px',
           border: '1px solid rgba(0,212,255,0.2)',
         }} />
-        <div style={{ fontSize: '9px', color: '#0044ff', fontFamily: 'Orbitron, monospace' }}>0 kWh</div>
+        <div style={{ fontSize: '10px', color: '#6f8cff', fontFamily: 'Orbitron, monospace' }}>0 kWh</div>
       </div>
     </div>
   )
+}
+
+function kwhToCss(kwh, maxKwh) {
+  const c = kwhToColor(kwh, maxKwh)
+  return `rgb(${Math.round(c.r * 255)}, ${Math.round(Math.max(c.g, 0.35) * 255)}, ${Math.round(c.b * 255)})`
 }

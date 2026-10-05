@@ -1,254 +1,161 @@
 /**
  * GridPulse AI Chat Bubble
- * Powered by Claude API (claude-sonnet-4-20250514)
- * Fixed bottom-right on all pages with proactive alerts and dashboard control.
+ * Claude via the /api/claude proxy when deployed; otherwise a grounded on-device fallback.
+ * Can drive the dashboard by returning {action, target, response} JSON.
  */
 import { useState, useRef, useEffect } from 'react'
 import { useGridStore } from './store'
-import { toast } from './hooks/useToast'
+import { HOUSEHOLDS } from './data/households'
+import { askClaude, isAIBackendAvailable, onAIBackendChange } from './utils/aiClient'
+import { simulateAIResponse } from './utils/aiFallback'
+import { mergeSettings } from './store/uiSlice'
 
-const CLAUDE_MODEL = 'claude-sonnet-4-20250514'
+const PAGE_SUGGESTIONS = {
+  hero: ['What does each AI model do?', "What's the grid stress right now?", 'Start the tour'],
+  city: ['Which meter is hottest right now?', 'Filter to the North zone', 'Replay at 7pm'],
+  analytics: ['Explain the anomaly detection', 'What is the forecast for next hour?', 'Show anomalies'],
+  detail: ['How can this household save money?', 'Which household is least efficient?', 'Open HH-13'],
+  stress: ['Show anomalies', 'Which loads should we shed?', 'Export alerts'],
+  leaderboard: ['Who is the most efficient?', 'Which household is least efficient?'],
+  default: ['Why did my bill spike this week?', 'Which household is least efficient?', "What's the grid stress right now?", 'Open the globe'],
+}
 
-const SUGGESTIONS = [
-  "Why did my bill spike this week?",
-  "Show me anomalies from yesterday",
-  "Which household is most efficient?",
-  "What's the grid stress right now?",
-  "Switch to the heatmap view",
-]
+let msgSeq = 0
+const newMsg = (role, content, extra = {}) => ({ id: `${Date.now()}-${++msgSeq}`, role, content, timestamp: new Date().toISOString(), page: useGridStore.getState().currentPage, ...extra })
 
 function buildChatContext(state) {
-  const timestampIst = `${new Date()
-    .toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata', hour12: false })
-    .replace(' ', 'T')}+05:30`
+  const timestampIst = `${new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata', hour12: false }).replace(' ', 'T')}+05:30`
+  const sel = state.selectedHousehold
   return {
     current_page: state.currentPage,
-    selected_household: state.selectedHousehold !== null
-      ? { index: state.selectedHousehold }
-      : null,
+    data_source: state.dataSource,
+    selected_household: sel !== null && HOUSEHOLDS[sel] ? HOUSEHOLDS[sel] : null,
     active_filters: state.filters,
+    timeline_mode: state.timelineMode,
     dashboard_kpis: state.kpis,
-    recent_alerts: state.alerts.slice(0, 5),
-    user_role: 'admin',
+    recent_alerts: state.alerts.slice(0, 6).map(({ id, hh, type, severity, status, message, time }) => ({ id, hh, type, severity, status, message, time })),
+    households: HOUSEHOLDS.map(({ id, name, type, zone, city, avgKwh, effScore, tariff, solar, segment }) => ({ id, name, type, zone, city, avgKwh, effScore, tariff, solar, segment })),
     timestamp_ist: timestampIst,
   }
 }
 
-function simulateAIResponse(text, context) {
-  const t = text.toLowerCase()
-  if (t.includes('bill') || t.includes('spike')) {
-    return 'Your bill likely spiked due to increased AC usage during the 19:00 peak hour. HH-13 shows a 22% increase compared to last week. I recommend shifting heavy loads to after 22:00 IST.'
-  }
-  if (t.includes('anomaly') || t.includes('unusual')) {
-    return `I found ${context.recent_alerts.length} anomalies in the last 24 hours. The most critical was a voltage spike at HH-13. Would you like me to open the Grid Stress monitor for you?`
-  }
-  if (t.includes('efficient')) {
-    return 'The exact rank needs the live leaderboard dataset. I can open the Leaderboard page so you can verify the latest efficiency scores.'
-  }
-  if (t.includes('stress')) {
-    return `Current grid stress is ${context.dashboard_kpis.grid_stress}%. This is within nominal limits, but we expect a rise as evening approaches in the North Zone.`
-  }
-  if (t.includes('heatmap')) {
-    return '{ "action": "navigate", "target": "page4", "response": "Switching to Heatmap Explorer view." }'
-  }
-  if (t.includes('city')) {
-    return '{ "action": "navigate", "target": "page2", "response": "Opening City Dashboard." }'
-  }
-  if (t.includes('globe')) {
-    return '{ "action": "navigate", "target": "page9", "response": "Launching the Global Grid Globe." }'
-  }
-  if (t.includes('leaderboard') || t.includes('rank')) {
-    return '{ "action": "navigate", "target": "page10", "response": "Opening Efficiency Leaderboard." }'
-  }
-  if (t.includes('challenge') || t.includes('quest')) {
-    return '{ "action": "navigate", "target": "page11", "response": "Viewing active Energy Challenges." }'
-  }
-  if (t.includes('show') && t.includes('household')) {
-    return '{ "action": "open_panel", "target": "household:13", "response": "Opening details for HH-13 Heavy Forge Ltd." }'
-  }
-  
-  return "I'm the GridPulse AI. I can help you analyze energy spikes, detect anomalies, or navigate the dashboard. Try asking 'Why did my bill spike?' or 'Show me the globe'."
-}
+function buildSystemPrompt(context, prefs) {
+  return `You are the GridPulse AI assistant — an energy analytics copilot embedded in a smart-meter dashboard covering ${HOUSEHOLDS.length} Indian households and businesses. The data is a simulated demo fleet (data_source tells you whether the live feed is "live" or "simulated"); never claim it is real customer data.
 
-function buildSystemPrompt(context) {
-  return `You are the GridPulse AI Assistant — an intelligent energy analytics copilot embedded in a smart meter dashboard for Hyderabad electricity utilities.
+Dashboard context (JSON):
+${JSON.stringify(context)}
 
-You have access to live dashboard context:
-${JSON.stringify(context, null, 2)}
+India constants: tariffs ₹/kWh Standard 5.5, Commercial 6.5, Industrial 7.5, Green 4.5, Agricultural 3.0; peak hours 17:00–22:00 IST (time-of-day billing +20%); grid emission factor 0.82 kg CO₂/kWh.
 
-Context notes:
-- Current grid stress: ${context.dashboard_kpis.grid_stress}%
-- Total kWh today: ${context.dashboard_kpis.total_kwh}
-- Active alerts: ${context.dashboard_kpis.active_alerts}
-
-RULES:
-1. Answer data questions using ONLY the provided context JSON above
-2. Never invent figures — use exact numbers from context
-3. If a requested metric is not present in context, clearly say it is unavailable and suggest a relevant page
-4. For dashboard control commands (navigate, filter, open panel, export), respond ONLY with valid JSON:
-   { "action": "navigate|filter|open_panel|export", "target": "...", "response": "Human-readable confirmation" }
-   
-   Navigation targets: page1=hero, page2=city, page3=analytics, page4=heatmap, page5=comparison, page6=detail, page7=efficiency, page8=stress, page9=globe, page10=leaderboard, page11=challenges
-   Filter targets: "zone:North", "zone:South", "zone:East", "zone:West", "type:residential", "type:commercial", "type:industrial", "hour:N", "reset"
-   Panel targets: "household:N" (N=1-15)
-
-5. Keep answers under 4 sentences unless detail is requested
-6. Use technical language: kWh, kVAR, power factor, MAPE, F1-score
-7. Always end data answers with one actionable suggestion
-8. If grid stress > 75%, proactively warn about it
-9. For navigation commands like "go to heatmap", "show city dashboard", "open stress monitor", "show globe", "open leaderboard", "show challenges" — ALWAYS return JSON action
-10. V3 knowledge:
-   - Globe (page9): Global 3D globe with full-world land coverage and highlighted metro demand nodes. Highest grid load is typically Mumbai, Tokyo, or New York.
-   - Leaderboard (page10): use it for latest efficiency ranking and score drilldown.
-   - Challenges (page11): 5 active challenges — Peak Hour Pledge (62%), Zero Anomaly Week (46%), Carbon Crunch (78%), Efficiency Sprint (90%), Off-Peak Champion (74%)`
+Rules:
+1. Answer data questions only from the context. If a figure isn't there, say so and suggest the relevant page.
+2. ${prefs.verbosity === 'detailed' ? 'Give thorough answers (up to ~8 sentences) with the reasoning.' : 'Keep answers to 2–4 sentences.'}
+3. ${prefs.languageMode === 'simple' ? 'Use plain language about cost and usage; avoid jargon like kVAR, MAPE or power factor.' : 'Use precise technical language (kWh, kVAR, power factor, MAPE) where it helps.'}
+4. End data answers with one concrete, actionable suggestion.
+5. If grid stress in context exceeds 75%, mention it.
+6. For dashboard control requests respond ONLY with JSON: {"action":"navigate|filter|open_panel|export","target":"...","response":"short confirmation"}
+   navigate targets: page1=home, page2=city, page3=analytics, page4=heatmap, page5=comparison, page6=household detail, page7=efficiency, page8=grid stress, page9=globe, page10=leaderboard, page11=challenges, profile
+   filter targets: "zone:North|South|East|West", "type:residential|commercial|industrial", "hour:N" (replays hour N), "reset"
+   open_panel targets: "household:N" (N = 1–${HOUSEHOLDS.length})
+   export targets: "csv" or "json" (downloads the alert log)`
 }
 
 export default function AIChatBubble() {
-  const [open, setOpen] = useState(false)
-  const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [proactiveBadge, setProactiveBadge] = useState(0)
-  const messagesEndRef = useRef(null)
-  const inputRef = useRef(null)
-
+  const open = useGridStore(s => s.chatOpen)
+  const setOpen = useGridStore(s => s.setChatOpen)
   const chatHistory = useGridStore(s => s.chatHistory)
   const addMessage = useGridStore(s => s.addMessage)
+  const clearChat = useGridStore(s => s.clearChat)
   const alerts = useGridStore(s => s.alerts)
   const kpis = useGridStore(s => s.kpis)
   const dispatchAction = useGridStore(s => s.dispatchAction)
   const currentPage = useGridStore(s => s.currentPage)
+  const settings = useGridStore(s => s.settings)
+  const prefs = mergeSettings(settings).ai
 
-  // Scroll to bottom on new messages
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [chatHistory, loading])
+  const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [badge, setBadge] = useState(0)
+  const [aiOnline, setAiOnline] = useState(isAIBackendAvailable())
+  const messagesEndRef = useRef(null)
+  const inputRef = useRef(null)
+  const bubbleRef = useRef(null)
+  const proactiveDone = useRef(false)
+  const proactiveTimer = useRef(null)
 
-  // Focus input when panel opens
+  useEffect(() => onAIBackendChange(setAiOnline), [])
+
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 100)
+    if (open) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [chatHistory, loading, open])
+
+  useEffect(() => {
+    if (open) {
+      setBadge(0)
+      const t = setTimeout(() => inputRef.current?.focus(), 80)
+      return () => clearTimeout(t)
+    }
   }, [open])
 
-  // Proactive alert check on page load
+  // Proactive heads-up once per session (Profile → AI → Proactive alerts)
   useEffect(() => {
+    if (proactiveDone.current || !prefs.proactiveAlerts) return
     const criticals = (Array.isArray(alerts) ? alerts : []).filter(a => a && a.severity === 'critical' && a.status !== 'resolved')
-    if (criticals.length && chatHistory.length === 0) {
-      setProactiveBadge(criticals.length)
-      const a = criticals[0]
-      const msg = {
-        role: 'assistant',
-        content: `⚠️ Critical anomaly at ${a.hh} — ${a.message} at ${a.time}. Want me to show you the details?`,
-        timestamp: new Date().toISOString(),
-        page: currentPage,
-      }
-      addMessage(msg)
-    }
-  }, []) // eslint-disable-line
+    const stress = Number(kpis.grid_stress) || 0
+    if (!criticals.length && stress <= 75) return
+    proactiveDone.current = true
+    const message = criticals[0]
+      ? `⚠️ ${criticals.length} critical alert${criticals.length > 1 ? 's' : ''} open. Most recent: ${criticals[0].hh} — ${criticals[0].message} at ${criticals[0].time}. Ask me "show anomalies" or say "open stress" to triage.`
+      : `🔴 Grid stress is high at ${Math.round(stress)}%. Ask "which loads should we shed?" for a recommendation.`
+    // Not tied to this effect's cleanup: kpis update every few seconds and would cancel it.
+    proactiveTimer.current = setTimeout(() => {
+      addMessage(newMsg('assistant', message))
+      if (!useGridStore.getState().chatOpen) setBadge(b => b + 1)
+    }, 2500)
+  }, [alerts, kpis.grid_stress, prefs.proactiveAlerts, addMessage])
 
-  // Grid stress proactive
-  useEffect(() => {
-    if (kpis.grid_stress > 75 && chatHistory.length <= 1) {
-      const msg = {
-        role: 'assistant',
-        content: `🔴 Grid stress is HIGH at ${kpis.grid_stress}%. Peak load expected around 19:00 IST. Consider load shedding for industrial consumers in North Zone.`,
-        timestamp: new Date().toISOString(),
-        page: currentPage,
-      }
-      setTimeout(() => addMessage(msg), 3000)
-    }
-  }, []) // eslint-disable-line
+  useEffect(() => () => clearTimeout(proactiveTimer.current), [])
 
   async function sendMessage(text) {
-    if (!text.trim()) return
+    const trimmed = text.trim()
+    if (!trimmed || loading) return
     setInput('')
-    setProactiveBadge(0)
-
-    const userMsg = {
-      role: 'user',
-      content: text,
-      timestamp: new Date().toISOString(),
-      page: currentPage,
-    }
-    addMessage(userMsg)
+    const history = useGridStore.getState().chatHistory
+    addMessage(newMsg('user', trimmed))
     setLoading(true)
-    let completed = false
 
-    // Show "taking longer than usual" warning after 5s
-    const slowWarning = setTimeout(() => {
-      if (!completed) {
-        toast.warning('AI is thinking... (this is taking longer than usual)')
-      }
-    }, 5000)
-
+    const context = buildChatContext(useGridStore.getState())
+    let rawContent = ''
+    let source = 'claude'
     try {
-      const context = buildChatContext(useGridStore.getState())
-      const systemPrompt = buildSystemPrompt(context)
-
-      // Build messages array (last 10 for context window)
-      const messages = chatHistory
-        .filter(m => m.role === 'user' || m.role === 'assistant')
-        .slice(-10)
-        .map(m => ({ role: m.role, content: m.content }))
-      messages.push({ role: 'user', content: text })
-
-      let rawContent = ''
-
-      try {
-        const response = await fetch('/api/claude', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: CLAUDE_MODEL,
-            max_tokens: 1000,
-            system: systemPrompt,
-            messages,
-          }),
-        })
-        if (!response.ok) throw new Error(`Claude API returned ${response.status}`)
-        const data = await response.json()
-        rawContent = data.content?.[0]?.text || simulateAIResponse(text, context)
-      } catch (e) {
-        // No AI backend configured on this deployment (e.g. static/self-hosted) — fall back to simulation
-        await new Promise(r => setTimeout(r, 1000 + Math.random() * 1000))
-        rawContent = simulateAIResponse(text, context)
-      }
-
-      // Try to parse as action JSON
-      let displayContent = rawContent
-      let actionExecuted = false
-
-      try {
-        const trimmed = rawContent.trim().replace(/^```json\s*|^```\s*|\s*```$/g, '')
-        if (trimmed.startsWith('{')) {
-          const parsed = JSON.parse(trimmed)
-          if (parsed.action) {
-            dispatchAction(parsed.action, parsed.target)
-            displayContent = `✅ ${parsed.response || `Action executed: ${parsed.action} → ${parsed.target}`}`
-            actionExecuted = true
-          }
-        }
-      } catch (_) {
-        // Not JSON — use as plain text
-      }
-
-      addMessage({
-        role: 'assistant',
-        content: displayContent,
-        timestamp: new Date().toISOString(),
-        page: currentPage,
-        wasAction: actionExecuted,
-      })
-    } catch (err) {
-      addMessage({
-        role: 'assistant',
-        content: `⚠️ Something went wrong processing that request: ${err.message}`,
-        timestamp: new Date().toISOString(),
-        page: currentPage,
-      })
-    } finally {
-      completed = true
-      clearTimeout(slowWarning)
-      setLoading(false)
+      // Claude requires alternating turns starting with the user — drop leading assistant messages.
+      const turns = history.filter(m => m.role === 'user' || m.role === 'assistant').slice(-10).map(m => ({ role: m.role, content: m.content }))
+      while (turns.length && turns[0].role !== 'user') turns.shift()
+      rawContent = await askClaude({ system: buildSystemPrompt(context, prefs), messages: [...turns, { role: 'user', content: trimmed }], purpose: 'chat' })
+    } catch {
+      source = 'local'
+      await new Promise(r => setTimeout(r, 450 + Math.random() * 400))
+      rawContent = simulateAIResponse(trimmed, context, prefs)
     }
+
+    let displayContent = rawContent
+    let wasAction = false
+    try {
+      const cleaned = rawContent.trim().replace(/^```(?:json)?\s*|\s*```$/g, '')
+      if (cleaned.startsWith('{')) {
+        const parsed = JSON.parse(cleaned)
+        if (parsed.action) {
+          dispatchAction(parsed.action, parsed.target)
+          displayContent = `✅ ${parsed.response || `Done: ${parsed.action} → ${parsed.target}`}`
+          wasAction = true
+        }
+      }
+    } catch {
+      // Not an action — plain answer
+    }
+
+    addMessage(newMsg('assistant', displayContent, { wasAction, source }))
+    setLoading(false)
   }
 
   function handleKey(e) {
@@ -256,149 +163,66 @@ export default function AIChatBubble() {
       e.preventDefault()
       sendMessage(input)
     }
-    if (e.key === 'Escape') setOpen(false)
+    if (e.key === 'Escape') {
+      setOpen(false)
+      bubbleRef.current?.focus()
+    }
   }
 
-  const showSuggestions = chatHistory.filter(m => m.role === 'user').length === 0
+  const suggestions = PAGE_SUGGESTIONS[currentPage] || PAGE_SUGGESTIONS.default
+  const hasUserMessages = chatHistory.some(m => m.role === 'user')
 
   return (
     <>
-      {/* Chat Panel */}
       {open && (
-        <div role="dialog" aria-modal="true" aria-label="GridPulse AI Assistant" style={{
-          position: 'fixed',
-          bottom: '96px',
-          right: '16px',
-          width: 'min(400px, calc(100vw - 32px))',
-          height: 'min(520px, calc(100vh - 132px))',
-          background: 'rgba(5, 10, 20, 0.92)',
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          border: '1px solid rgba(0,212,255,0.3)',
-          borderRadius: '8px',
-          display: 'flex',
-          flexDirection: 'column',
-          zIndex: 9990,
-          boxShadow: '0 0 40px rgba(0,212,255,0.12), 0 20px 60px rgba(2,10,20,0.6)',
-          overflow: 'hidden',
-          animation: 'slideUp 0.3s cubic-bezier(0.34,1.56,0.64,1)',
-        }}>
-          {/* Header */}
-          <div style={{
-            padding: '14px 16px',
-            borderBottom: '1px solid rgba(0,212,255,0.15)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexShrink: 0,
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{ fontFamily: 'Orbitron, monospace', fontSize: '13px', fontWeight: 900, color: '#00d4ff', letterSpacing: '1px' }}>
-                GridPulse AI ⚡
-              </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '10px', color: '#00ff88' }}>
-                <span style={{
-                  width: '6px', height: '6px', borderRadius: '50%', background: '#00ff88',
-                  boxShadow: '0 0 6px #00ff88',
-                  animation: 'pulse 2s ease-in-out infinite',
-                  display: 'inline-block',
-                }} />
-                online
+        <div role="dialog" aria-label="GridPulse AI Assistant" style={{ position: 'fixed', bottom: 96, right: 16, width: 'min(400px, calc(100vw - 32px))', height: 'min(540px, calc(100vh - 160px))', background: 'rgba(5, 10, 20, 0.95)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', border: '1px solid rgba(0,212,255,0.3)', borderRadius: 8, display: 'flex', flexDirection: 'column', zIndex: 9990, boxShadow: '0 0 40px rgba(0,212,255,0.12), 0 20px 60px rgba(2,10,20,0.6)', overflow: 'hidden', animation: 'gpChatIn 0.25s ease-out' }}>
+          <div style={{ padding: '12px 14px', borderBottom: '1px solid rgba(0,212,255,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <span style={{ fontFamily: 'Orbitron, monospace', fontSize: 13, fontWeight: 900, color: '#00d4ff', letterSpacing: 1 }}>GridPulse AI ⚡</span>
+              <span title={aiOnline ? 'Answers come from Claude via the server proxy' : 'Claude proxy not deployed here — answering from on-device dashboard data'} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10, color: aiOnline ? '#00ff88' : '#ffaa00' }}>
+                <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', boxShadow: '0 0 6px currentColor', display: 'inline-block' }} />
+                {aiOnline ? 'Claude' : 'on-device'}
               </span>
             </div>
-            <button onClick={() => setOpen(false)} aria-label="Close chat" style={{
-              background: 'transparent', border: 'none', color: 'rgba(224,244,255,0.4)',
-              cursor: 'pointer', fontSize: '18px', lineHeight: 1, padding: '2px 6px',
-              borderRadius: '4px',
-            }}>×</button>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {chatHistory.length > 0 && (
+                <button onClick={() => clearChat()} title="Clear conversation" aria-label="Clear conversation" style={{ background: 'transparent', border: '1px solid rgba(0,212,255,0.2)', color: 'rgba(224,244,255,0.6)', cursor: 'pointer', fontSize: 10, padding: '3px 8px', borderRadius: 4 }}>Clear</button>
+              )}
+              <button onClick={() => { setOpen(false); bubbleRef.current?.focus() }} aria-label="Close chat" style={{ background: 'transparent', border: 'none', color: 'rgba(224,244,255,0.5)', cursor: 'pointer', fontSize: 20, lineHeight: 1, padding: '0 6px' }}>×</button>
+            </div>
           </div>
 
-          {/* Messages */}
-          <div aria-live="polite" style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: '12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-          }}>
+          <div role="log" aria-live="polite" style={{ flex: 1, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
             {chatHistory.length === 0 && (
-              <div style={{ textAlign: 'center', color: 'rgba(224,244,255,0.35)', fontSize: '11px', marginTop: '20px' }}>
-                Ask me anything about your grid data
+              <div style={{ textAlign: 'center', color: 'rgba(224,244,255,0.5)', fontSize: 12, marginTop: 16, lineHeight: 1.6 }}>
+                Ask about consumption, bills, anomalies or grid stress —<br />or tell me to navigate, filter, replay or export.
               </div>
             )}
 
             {chatHistory.map((msg, i) => (
-              <div key={i} style={{
-                display: 'flex',
-                justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
-              }}>
-                <div style={{
-                  maxWidth: '82%',
-                  padding: '10px 13px',
-                  borderRadius: msg.role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px',
-                  background: msg.role === 'user'
-                    ? 'rgba(0,212,255,0.22)'
-                    : msg.wasAction
-                    ? 'rgba(0,255,136,0.1)'
-                    : 'rgba(255,255,255,0.05)',
-                  border: `1px solid ${msg.role === 'user' ? 'rgba(0,212,255,0.4)' : msg.wasAction ? 'rgba(0,255,136,0.3)' : 'rgba(255,255,255,0.08)'}`,
-                  fontSize: '12px',
-                  lineHeight: '1.6',
-                  color: msg.role === 'user' ? '#e0f4ff' : 'rgba(224,244,255,0.9)',
-                  position: 'relative',
-                }}>
+              <div key={msg.id || i} style={{ display: 'flex', justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start' }}>
+                <div style={{ maxWidth: '85%', padding: '9px 12px', borderRadius: msg.role === 'user' ? '10px 10px 3px 10px' : '10px 10px 10px 3px', background: msg.role === 'user' ? 'rgba(0,212,255,0.2)' : msg.wasAction ? 'rgba(0,255,136,0.1)' : 'rgba(255,255,255,0.05)', border: `1px solid ${msg.role === 'user' ? 'rgba(0,212,255,0.4)' : msg.wasAction ? 'rgba(0,255,136,0.3)' : 'rgba(255,255,255,0.08)'}`, fontSize: 12, lineHeight: 1.6, color: msg.role === 'user' ? '#e0f4ff' : 'rgba(224,244,255,0.92)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                   {msg.content}
-                  <div title={new Date(msg.timestamp).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })}
-                    style={{ fontSize: '9px', color: 'rgba(224,244,255,0.4)', marginTop: '4px', textAlign: msg.role === 'user' ? 'right' : 'left' }}>
-                    {new Date(msg.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST · {msg.page}
+                  <div style={{ fontSize: 9, color: 'rgba(224,244,255,0.4)', marginTop: 4, textAlign: msg.role === 'user' ? 'right' : 'left' }}>
+                    {new Date(msg.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST{msg.source === 'local' ? ' · on-device' : ''}
                   </div>
                 </div>
               </div>
             ))}
 
-            {/* Typing indicator */}
             {loading && (
-              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
-                <div style={{
-                  padding: '12px 16px',
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  borderRadius: '12px 12px 12px 4px',
-                  display: 'flex', gap: '5px', alignItems: 'center',
-                }}>
-                  {[0, 1, 2].map(i => (
-                    <span key={i} style={{
-                      width: '6px', height: '6px', borderRadius: '50%',
-                      background: '#00d4ff', opacity: 0.6,
-                      animation: `typingDot 1.2s ease-in-out ${i * 0.2}s infinite`,
-                      display: 'inline-block',
-                    }} />
-                  ))}
+              <div role="status" aria-label="Assistant is thinking" style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                <div style={{ padding: '12px 16px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px 10px 10px 3px', display: 'flex', gap: 5, alignItems: 'center' }}>
+                  {[0, 1, 2].map(i => <span key={i} style={{ width: 6, height: 6, borderRadius: '50%', background: '#00d4ff', opacity: 0.6, animation: `typingDot 1.2s ease-in-out ${i * 0.2}s infinite`, display: 'inline-block' }} />)}
                 </div>
               </div>
             )}
 
-            {/* Suggestion chips */}
-            {showSuggestions && !loading && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
-                <div style={{ fontSize: '9px', color: 'rgba(224,244,255,0.35)', letterSpacing: '1px', textTransform: 'uppercase', marginBottom: '2px' }}>Quick actions</div>
-                {SUGGESTIONS.map((s, i) => (
-                  <button key={i} onClick={() => sendMessage(s)} style={{
-                    background: 'rgba(0,212,255,0.07)',
-                    border: '1px solid rgba(0,212,255,0.2)',
-                    borderRadius: '8px',
-                    color: 'rgba(224,244,255,0.75)',
-                    fontSize: '11px',
-                    padding: '8px 12px',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    transition: 'all 0.2s',
-                    fontFamily: 'Inter, sans-serif',
-                  }}
-                  onMouseEnter={e => { e.target.style.background = 'rgba(0,212,255,0.15)'; e.target.style.color = '#00d4ff' }}
-                  onMouseLeave={e => { e.target.style.background = 'rgba(0,212,255,0.07)'; e.target.style.color = 'rgba(224,244,255,0.75)' }}
-                  >{s}</button>
+            {!loading && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: hasUserMessages ? 2 : 8 }}>
+                {!hasUserMessages && <div style={{ width: '100%', fontSize: 9, color: 'rgba(224,244,255,0.45)', letterSpacing: 1, textTransform: 'uppercase' }}>Try asking</div>}
+                {suggestions.map((s) => (
+                  <button key={s} onClick={() => (s === 'Start the tour' ? useGridStore.getState().toggleDemoMode() : sendMessage(s))} className="gp-suggestion">{s}</button>
                 ))}
               </div>
             )}
@@ -406,133 +230,44 @@ export default function AIChatBubble() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input */}
-          <div style={{
-            padding: '12px',
-            borderTop: '1px solid rgba(0,212,255,0.12)',
-            display: 'flex',
-            gap: '8px',
-            flexShrink: 0,
-          }}>
-            <input
-              ref={inputRef}
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={handleKey}
-              placeholder="Ask about your grid data..."
-              style={{
-                flex: 1,
-                background: 'rgba(255,255,255,0.05)',
-                border: '1px solid rgba(0,212,255,0.2)',
-                borderRadius: '8px',
-                color: '#e0f4ff',
-                fontSize: '12px',
-                padding: '9px 12px',
-                outline: 'none',
-                fontFamily: 'Inter, sans-serif',
-                transition: 'border-color 0.2s',
-              }}
-              onFocus={e => e.target.style.borderColor = 'rgba(0,212,255,0.6)'}
-              onBlur={e => e.target.style.borderColor = 'rgba(0,212,255,0.2)'}
-            />
-            <button
-              onClick={() => sendMessage(input)}
-              disabled={loading || !input.trim()}
-              aria-label="Send message"
-              style={{
-                background: loading || !input.trim() ? 'rgba(0,212,255,0.1)' : 'rgba(0,212,255,0.25)',
-                border: '1px solid rgba(0,212,255,0.4)',
-                borderRadius: '8px',
-                color: '#00d4ff',
-                cursor: loading || !input.trim() ? 'not-allowed' : 'pointer',
-                padding: '9px 14px',
-                fontSize: '14px',
-                transition: 'all 0.2s',
-                flexShrink: 0,
-              }}
-            >➤</button>
-          </div>
+          <form onSubmit={(e) => { e.preventDefault(); sendMessage(input) }} style={{ padding: 10, borderTop: '1px solid rgba(0,212,255,0.12)', display: 'flex', gap: 8, flexShrink: 0 }}>
+            <label htmlFor="gp-chat-input" className="sr-only">Message the GridPulse assistant</label>
+            <input id="gp-chat-input" ref={inputRef} value={input} onChange={e => setInput(e.target.value)} onKeyDown={handleKey} placeholder="Ask about your grid…" maxLength={1000} autoComplete="off"
+              style={{ flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(0,212,255,0.25)', borderRadius: 6, color: '#e0f4ff', fontSize: 13, padding: '9px 12px', outline: 'none' }} />
+            <button type="submit" disabled={loading || !input.trim()} aria-label="Send message" style={{ background: loading || !input.trim() ? 'rgba(0,212,255,0.08)' : 'rgba(0,212,255,0.25)', border: '1px solid rgba(0,212,255,0.4)', borderRadius: 6, color: '#00d4ff', padding: '9px 14px', fontSize: 14, flexShrink: 0, cursor: loading || !input.trim() ? 'not-allowed' : 'pointer' }}>➤</button>
+          </form>
 
-          {/* Footer */}
-          <div style={{
-            textAlign: 'center',
-            fontSize: '9px',
-            color: 'rgba(224,244,255,0.35)',
-            padding: '6px 0 10px',
-            letterSpacing: '0.5px',
-          }}>
-            Powered by Claude · GridPulse AI v1.0
-          </div>
+          {prefs.showPoweredBy && (
+            <div style={{ textAlign: 'center', fontSize: 9, color: 'rgba(224,244,255,0.35)', padding: '0 0 8px', letterSpacing: 0.5 }}>
+              {aiOnline ? 'Powered by Claude' : 'On-device answers from dashboard data'} · GridPulse AI
+            </div>
+          )}
         </div>
       )}
 
-      {/* Floating Bubble */}
       <button
-        onClick={() => { setOpen(o => !o); setProactiveBadge(0) }}
-        style={{
-          position: 'fixed',
-          bottom: '28px',
-          right: '28px',
-          width: '56px',
-          height: '56px',
-          borderRadius: '50%',
-          background: 'linear-gradient(135deg, #00d4ff, #00ffcc)',
-          border: 'none',
-          cursor: 'pointer',
-          zIndex: 9999,
-          fontSize: '22px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          boxShadow: '0 0 20px rgba(0,212,255,0.5)',
-          animation: 'bubblePulse 3s ease-in-out infinite',
-          transition: 'transform 0.2s',
-        }}
-        onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.1)'}
-        onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
+        ref={bubbleRef}
+        onClick={() => setOpen(!open)}
         title="GridPulse AI Assistant"
-        aria-label={open ? 'Close GridPulse AI Assistant' : 'Open GridPulse AI Assistant'}
+        aria-label={open ? 'Close GridPulse AI Assistant' : `Open GridPulse AI Assistant${badge ? ` (${badge} new)` : ''}`}
         aria-expanded={open}
+        style={{ position: 'fixed', bottom: 24, right: 24, width: 56, height: 56, borderRadius: '50%', background: 'linear-gradient(135deg, #00d4ff, #00ffcc)', border: 'none', cursor: 'pointer', zIndex: 9999, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 20px rgba(0,212,255,0.5)', animation: open ? 'none' : 'bubblePulse 3s ease-in-out infinite', transition: 'transform 0.2s' }}
       >
-        ⚡
-        {proactiveBadge > 0 && (
-          <span style={{
-            position: 'absolute',
-            top: '-2px',
-            right: '-2px',
-            width: '18px',
-            height: '18px',
-            borderRadius: '50%',
-            background: '#ff4444',
-            fontSize: '9px',
-            fontWeight: 700,
-            color: '#fff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            border: '2px solid #050a14',
-          }}>{proactiveBadge}</span>
+        {open ? '×' : '⚡'}
+        {badge > 0 && !open && (
+          <span aria-hidden="true" style={{ position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, background: '#ff4444', fontSize: 10, fontWeight: 700, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #050a14', padding: '0 4px' }}>{badge}</span>
         )}
       </button>
 
-      {/* Keyframes injected once */}
       <style>{`
         @keyframes bubblePulse {
           0%, 100% { box-shadow: 0 0 20px rgba(0,212,255,0.5), 0 0 0 0 rgba(0,212,255,0.4); }
           50% { box-shadow: 0 0 30px rgba(0,212,255,0.8), 0 0 0 12px rgba(0,212,255,0); }
         }
-        @keyframes typingDot {
-          0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
-          30% { transform: translateY(-5px); opacity: 1; }
-        }
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(20px) scale(0.95); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.3; }
-        }
+        @keyframes typingDot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-5px); opacity: 1; } }
+        @keyframes gpChatIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+        .gp-suggestion { background: rgba(0,212,255,0.07); border: 1px solid rgba(0,212,255,0.22); border-radius: 14px; color: rgba(224,244,255,0.8); font-size: 11px; padding: 6px 11px; cursor: pointer; text-align: left; transition: background 0.2s, color 0.2s; }
+        .gp-suggestion:hover { background: rgba(0,212,255,0.16); color: #00d4ff; }
       `}</style>
     </>
   )

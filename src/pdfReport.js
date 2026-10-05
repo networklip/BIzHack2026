@@ -6,30 +6,38 @@
 
 import { HOUSEHOLDS } from './data/households'
 import { TARIFF_RATES } from './constants'
+import { monthlyBill, cheapestTariff, getHourly } from './utils/gridMath'
+import { askClaude } from './utils/aiClient'
+import { useGridStore } from './store'
 
 function sr(s, i) { return Math.abs(Math.sin(s*9301+i*49297+233995))*0.5+0.5 }
 
-async function fetchAISummary(hh, period, avgComparison) {
-  const simulated = `${hh.name} shows a ${hh.effScore > 70 ? 'commendable' : 'concerning'} efficiency profile in the ${hh.zone} zone. Total consumption of ${(hh.avgKwh*24*30).toFixed(0)} kWh is ${Math.abs(avgComparison)}% ${avgComparison > 0 ? 'above' : 'below'} the regional baseline. We recommend ${hh.solar ? 'optimizing battery storage cycles' : 'investing in rooftop solar'} to further reduce peak-hour grid reliance and lower estimated monthly costs of ₹${(hh.avgKwh*24*30*5.5).toFixed(0)}.`
+async function fetchAISummary(hhIdx, avgComparison) {
+  const hh = HOUSEHOLDS[hhIdx]
+  const bill = monthlyBill(hhIdx)
+  const best = cheapestTariff(hh)
+  const saving = bill - monthlyBill(hhIdx, best)
+  const recommendation = best !== hh.tariff
+    ? `switching to the ${best} tariff (saving about ₹${saving.toLocaleString('en-IN')} a month)`
+    : hh.solar ? 'shifting flexible loads into solar hours to cut evening peak draw' : 'evaluating rooftop solar and moving heavy loads out of the 17:00–22:00 peak'
+  const fallback = `${hh.name} shows a ${hh.effScore > 70 ? 'strong' : hh.effScore >= 40 ? 'moderate' : 'weak'} efficiency profile (score ${hh.effScore}/100) in the ${hh.zone} zone. Monthly consumption of ${(hh.avgKwh * 24 * 30).toFixed(0)} kWh is ${Math.abs(avgComparison)}% ${avgComparison > 0 ? 'above' : 'below'} the fleet baseline, for an estimated bill of ₹${bill.toLocaleString('en-IN')}. We recommend ${recommendation}.`
 
   try {
-    const resp = await fetch('/api/claude', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 200,
-        messages: [{
-          role: 'user',
-          content: `Write a 3-sentence executive summary for an energy report. Household: ${hh.name} (${hh.type}, ${hh.zone} Zone, ${hh.city}). Stats: ${(hh.avgKwh*24*30).toFixed(0)} kWh consumed, efficiency score ${hh.effScore}/100, tariff plan ${hh.tariff}, solar: ${hh.solar}. Keep it professional and end with one actionable recommendation.`
-        }]
-      })
+    return await askClaude({
+      purpose: 'report',
+      timeoutMs: 12000,
+      messages: [{
+        role: 'user',
+        content: `Write a 3-sentence executive summary for an energy report on a simulated demo household. Household: ${hh.name} (${hh.type}, ${hh.zone} zone, ${hh.city}). Monthly consumption ${(hh.avgKwh * 24 * 30).toFixed(0)} kWh (${avgComparison > 0 ? '+' : ''}${avgComparison}% vs fleet), efficiency score ${hh.effScore}/100, tariff ${hh.tariff} (₹${TARIFF_RATES[hh.tariff]}/kWh), estimated bill ₹${bill}, rooftop solar: ${hh.solar ? 'yes' : 'no'}, cheapest eligible tariff: ${best}. Plain text only, professional tone, end with one actionable recommendation.`,
+      }],
     })
-    const data = await resp.json()
-    return data.content?.[0]?.text || simulated
   } catch {
-    return simulated
+    return fallback
   }
+}
+
+function toPdfText(text) {
+  return String(text).replace(/₹\s?/g, 'Rs ').replace(/₂/g, '2').replace(/[^ -ÿ–—‘’“”•\n]/g, '')
 }
 
 export async function generatePDFReport(hhIdx, onProgress) {
@@ -43,6 +51,7 @@ export async function generatePDFReport(hhIdx, onProgress) {
 async function _doGenerate(hhIdx, onProgress) {
   const { jsPDF } = await import('jspdf')
   const hh = HOUSEHOLDS[hhIdx]
+  const brand = (useGridStore.getState().settings?.export?.brandingName || 'GridPulse').trim() || 'GridPulse'
 
   const steps = [
     'Fetching household data…',
@@ -56,7 +65,9 @@ async function _doGenerate(hhIdx, onProgress) {
   await new Promise(r => setTimeout(r, 300))
 
   onProgress(steps[1], 25)
-  const summary = await fetchAISummary(hh, 30, Math.round((hh.avgKwh - 3.8) / 3.8 * 100))
+  const fleetAvg = HOUSEHOLDS.reduce((a, h) => a + h.avgKwh, 0) / HOUSEHOLDS.length
+  // Built-in PDF fonts are WinAnsi-only: no ₹, subscripts or emoji.
+  const summary = toPdfText(await fetchAISummary(hhIdx, Math.round((hh.avgKwh - fleetAvg) / fleetAvg * 100)))
 
   onProgress(steps[2], 50)
   await new Promise(r => setTimeout(r, 200))
@@ -96,7 +107,7 @@ async function _doGenerate(hhIdx, onProgress) {
 
   // Title
   setRgb(CYAN); doc.setFontSize(9); doc.setFont('helvetica', 'bold')
-  doc.text('GRIDPULSE SMART ELECTRICITY ANALYTICS', W / 2, 60, { align: 'center', charSpace: 2 })
+  doc.text(`${brand.toUpperCase()} SMART ELECTRICITY ANALYTICS`, W / 2, 60, { align: 'center', charSpace: 2 })
 
   setRgb(WHITE); doc.setFontSize(28); doc.setFont('helvetica', 'bold')
   doc.text('ENERGY ANALYTICS', W / 2, 110, { align: 'center' })
@@ -118,7 +129,7 @@ async function _doGenerate(hhIdx, onProgress) {
 
   // Footer
   setRgb(GRAY); doc.setFontSize(7)
-  doc.text('CONFIDENTIAL — Generated by GridPulse Analytics Platform v3.0', W / 2, 285, { align: 'center' })
+  doc.text(`CONFIDENTIAL — Generated by ${brand} Analytics (simulated demo data)`, W / 2, 285, { align: 'center' })
 
   // ── PAGE 2: Executive Summary ──────────────────────────────────────────
   doc.addPage()
@@ -133,13 +144,15 @@ async function _doGenerate(hhIdx, onProgress) {
   doc.text(`${hh.name} · ${hh.id}`, W - 15, 14, { align: 'right' })
 
   // KPI cards 2×3
+  const hourly = Array.from({ length: 24 }, (_, h) => getHourly(hhIdx, h))
+  const peakHour = hourly.indexOf(Math.max(...hourly))
   const kpis = [
     ['TOTAL CONSUMPTION', `${(hh.avgKwh*24*30).toFixed(0)} kWh`, CYAN],
-    ['ESTIMATED COST', `₹${(hh.avgKwh*24*30*5.5).toFixed(0)}`, TEAL],
-    ['CARBON FOOTPRINT', `${(hh.avgKwh*24*30*0.82).toFixed(0)} kg CO₂`, GREEN],
+    ['ESTIMATED COST', `Rs ${monthlyBill(hhIdx).toLocaleString('en-IN')}`, TEAL],
+    ['CARBON FOOTPRINT', `${(hh.avgKwh*24*30*0.82).toFixed(0)} kg CO2`, GREEN],
     ['EFFICIENCY SCORE', `${hh.effScore}/100`, hh.effScore>=71?GREEN:hh.effScore>=40?AMBER:RED],
     ['ANOMALIES', `${Math.round(sr(hhIdx,7)*8)+2}`, AMBER],
-    ['PEAK DEMAND HOUR', '19:00 IST', RED],
+    ['PEAK DEMAND HOUR', `${String(peakHour).padStart(2, '0')}:00 IST`, RED],
   ]
 
   kpis.forEach(([label, val, color], i) => {
@@ -157,7 +170,7 @@ async function _doGenerate(hhIdx, onProgress) {
   strokeRgb(TEAL); doc.setLineWidth(0.3)
   fillRgb([8, 18, 38]); doc.roundedRect(15, 115, 180, 55, 3, 3, 'FD')
   setRgb(TEAL); doc.setFontSize(8); doc.setFont('helvetica', 'bold')
-  doc.text('⚡ AI-GENERATED INSIGHT', 25, 125)
+  doc.text('AI-GENERATED INSIGHT', 25, 125)
   setRgb([180, 210, 230]); doc.setFontSize(8.5); doc.setFont('helvetica', 'normal')
   const summaryLines = doc.splitTextToSize(summary, 168)
   summaryLines.slice(0, 5).forEach((line, i) => doc.text(line, 25, 135 + i * 8))
@@ -219,7 +232,7 @@ async function _doGenerate(hhIdx, onProgress) {
   })
 
   // Y axis labels
-  [0, 0.5, 1].forEach(t => {
+  ;[0, 0.5, 1].forEach(t => {
     setRgb(GRAY); doc.setFontSize(5.5)
     doc.text(`${(t * maxH).toFixed(1)}`, chartX - 2, chartY + chartH - t * chartH + 1.5, { align: 'right' })
     strokeRgb([30, 50, 80]); doc.setLineWidth(0.1)
@@ -342,7 +355,7 @@ async function _doGenerate(hhIdx, onProgress) {
 
   setRgb(WHITE); doc.setFontSize(8); doc.setFont('helvetica', 'bold')
   doc.text('TARIFF COMPARISON', 15, 35)
-  const tHeaders = ['Tariff Plan', 'Rate (₹/kWh)', 'Est. Monthly Bill', 'Savings vs Current']
+  const tHeaders = ['Tariff Plan', 'Rate (Rs /kWh)', 'Est. Monthly Bill', 'Savings vs Current']
   const tColW = [55, 35, 50, 40]
   fillRgb([15, 30, 55]); doc.rect(15, 40, 180, 9, 'F')
   tHeaders.forEach((h, i) => {
@@ -352,7 +365,7 @@ async function _doGenerate(hhIdx, onProgress) {
   plans.forEach((p, i) => {
     fillRgb(p.plan===hh.tariff?[15,35,65]:[10,20,40]); doc.rect(15, 50+i*9, 180, 9, 'F')
     const savings = currentBill - p.bill
-    const cells = [p.plan, `₹${p.rate.toFixed(1)}`, `₹${p.bill.toFixed(0)}`, savings>0?`+₹${savings.toFixed(0)}`:'Current']
+    const cells = [p.plan, `Rs ${p.rate.toFixed(1)}`, `Rs ${p.bill.toFixed(0)}`, savings>0?`+Rs ${savings.toFixed(0)}`:'Current']
     cells.forEach((cell, j) => {
       const c = j===3?(savings>0?GREEN:WHITE):j===0&&p.plan===hh.tariff?CYAN:WHITE
       setRgb(c); doc.setFontSize(7); doc.setFont('helvetica', i===0?'bold':'normal')
@@ -372,7 +385,7 @@ async function _doGenerate(hhIdx, onProgress) {
     doc.rect(bx, by + 60 - bhh, bww, bhh, 'F')
     doc.setGState(doc.GState({ opacity: 1 }))
     setRgb(WHITE); doc.setFontSize(6)
-    doc.text(`₹${(b/1000).toFixed(1)}k`, bx+bww/2, by+55-bhh, { align:'center' })
+    doc.text(`Rs ${(b/1000).toFixed(1)}k`, bx+bww/2, by+55-bhh, { align:'center' })
     setRgb(GRAY); doc.text(months6[i], bx+bww/2, by+68, { align:'center' })
   })
 
@@ -386,35 +399,35 @@ async function _doGenerate(hhIdx, onProgress) {
 
   const recs = hh.type === 'Industrial'
     ? [
-        ['⚡', 'Power Factor Correction', `Install capacitor banks to improve PF from ${(0.78+sr(hhIdx,1)*0.1).toFixed(2)} to >0.92`, `₹${(hh.avgKwh*24*30*0.12).toFixed(0)}/month`],
-        ['🔧', 'Shift Staggering', 'Offset shift start times by 30 minutes to flatten demand spikes', `₹${(hh.avgKwh*24*30*0.08).toFixed(0)}/month`],
-        ['📊', 'Demand Response', 'Enroll in DISCOM demand response program for industrial incentives', `₹${(hh.avgKwh*24*30*0.15).toFixed(0)}/month`],
-        ['🌞', 'Rooftop Solar', `${(hh.avgKwh*0.4*8).toFixed(0)} kWh/day potential — ROI in 3.2 years`, `₹${(hh.avgKwh*24*30*0.18).toFixed(0)}/month`],
+        ['PF', 'Power Factor Correction', `Install capacitor banks to improve PF from ${(0.78+sr(hhIdx,1)*0.1).toFixed(2)} to >0.92`, `Rs ${(hh.avgKwh*24*30*0.12).toFixed(0)}/month`],
+        ['🔧', 'Shift Staggering', 'Offset shift start times by 30 minutes to flatten demand spikes', `Rs ${(hh.avgKwh*24*30*0.08).toFixed(0)}/month`],
+        ['📊', 'Demand Response', 'Enroll in DISCOM demand response program for industrial incentives', `Rs ${(hh.avgKwh*24*30*0.15).toFixed(0)}/month`],
+        ['🌞', 'Rooftop Solar', `${(hh.avgKwh*0.4*8).toFixed(0)} kWh/day potential — ROI in 3.2 years`, `Rs ${(hh.avgKwh*24*30*0.18).toFixed(0)}/month`],
       ]
     : hh.type === 'Commercial'
     ? [
-        ['💡', 'LED Upgrade', 'Replace fluorescent lighting — 40% lighting cost reduction', `₹${(hh.avgKwh*24*30*0.1).toFixed(0)}/month`],
-        ['❄️', 'HVAC Scheduling', 'Pre-cool 30 minutes before peak hours, avoid 17:00–22:00', `₹${(hh.avgKwh*24*30*0.12).toFixed(0)}/month`],
-        ['🔋', 'Battery Storage', 'Store off-peak energy, discharge during peak — beat peak tariff', `₹${(hh.avgKwh*24*30*0.15).toFixed(0)}/month`],
-        ['📱', 'Smart Meters', 'Enable 15-minute interval billing for granular cost control', `₹${(hh.avgKwh*24*30*0.05).toFixed(0)}/month`],
+        ['💡', 'LED Upgrade', 'Replace fluorescent lighting — 40% lighting cost reduction', `Rs ${(hh.avgKwh*24*30*0.1).toFixed(0)}/month`],
+        ['❄️', 'HVAC Scheduling', 'Pre-cool 30 minutes before peak hours, avoid 17:00–22:00', `Rs ${(hh.avgKwh*24*30*0.12).toFixed(0)}/month`],
+        ['🔋', 'Battery Storage', 'Store off-peak energy, discharge during peak — beat peak tariff', `Rs ${(hh.avgKwh*24*30*0.15).toFixed(0)}/month`],
+        ['📱', 'Smart Meters', 'Enable 15-minute interval billing for granular cost control', `Rs ${(hh.avgKwh*24*30*0.05).toFixed(0)}/month`],
       ]
     : [
-        ['🌞', 'Solar Installation', `${(hh.avgKwh*0.3*8).toFixed(0)} kWh/day from 2kW rooftop — ROI in 2.5 years`, `₹${(hh.avgKwh*24*30*0.22).toFixed(0)}/month`],
-        ['⏰', 'Off-Peak Shifting', 'Run washing machine, EV charging after 22:00 (off-peak rate)', `₹${(hh.avgKwh*24*30*0.08).toFixed(0)}/month`],
-        ['💡', 'LED + Smart Plugs', 'Replace remaining incandescent bulbs and add smart strip controls', `₹${(hh.avgKwh*24*30*0.06).toFixed(0)}/month`],
-        ['🌡️', 'AC Thermostat', 'Set AC to 24°C (every 1°C lower = 6% more consumption)', `₹${(hh.avgKwh*24*30*0.09).toFixed(0)}/month`],
+        ['🌞', 'Solar Installation', `${(hh.avgKwh*0.3*8).toFixed(0)} kWh/day from 2kW rooftop — ROI in 2.5 years`, `Rs ${(hh.avgKwh*24*30*0.22).toFixed(0)}/month`],
+        ['⏰', 'Off-Peak Shifting', 'Run washing machine, EV charging after 22:00 (off-peak rate)', `Rs ${(hh.avgKwh*24*30*0.08).toFixed(0)}/month`],
+        ['💡', 'LED + Smart Plugs', 'Replace remaining incandescent bulbs and add smart strip controls', `Rs ${(hh.avgKwh*24*30*0.06).toFixed(0)}/month`],
+        ['🌡️', 'AC Thermostat', 'Set AC to 24°C (every 1°C lower = 6% more consumption)', `Rs ${(hh.avgKwh*24*30*0.09).toFixed(0)}/month`],
       ]
 
-  recs.forEach(([icon, title, detail, savings], i) => {
+  recs.forEach(([, title, detail, savings], i) => {
     const ry = 35 + i * 45
     fillRgb([10, 25, 50]); strokeRgb(GREEN); doc.setLineWidth(0.2)
     doc.roundedRect(15, ry, 180, 38, 2, 2, 'FD')
     setRgb([100, 200, 150]); doc.setFontSize(14)
-    doc.text(icon, 24, ry+14)
+    doc.text(String(i + 1), 24, ry+14)
     setRgb(GREEN); doc.setFontSize(9); doc.setFont('helvetica', 'bold')
-    doc.text(title, 36, ry+12)
+    doc.text(toPdfText(title), 36, ry+12)
     setRgb([180, 220, 200]); doc.setFontSize(8); doc.setFont('helvetica', 'normal')
-    const dlines = doc.splitTextToSize(detail, 145)
+    const dlines = doc.splitTextToSize(toPdfText(detail), 145)
     dlines.slice(0, 2).forEach((l, li) => doc.text(l, 36, ry+20+li*7))
     setRgb(TEAL); doc.setFontSize(8); doc.setFont('helvetica', 'bold')
     doc.text(`Potential savings: ${savings}`, 36, ry+33)
@@ -427,24 +440,24 @@ async function _doGenerate(hhIdx, onProgress) {
   doc.line(15, 80, 195, 80); doc.line(15, 220, 195, 220)
 
   setRgb(CYAN); doc.setFontSize(22); doc.setFont('helvetica', 'bold')
-  doc.text('⚡ GRIDPULSE', W/2, 120, { align: 'center' })
+  doc.text(brand.toUpperCase(), W/2, 120, { align: 'center' })
   setRgb(TEAL); doc.setFontSize(9); doc.setFont('helvetica', 'normal')
   doc.text('See the energy your meters never showed you', W/2, 132, { align: 'center' })
   setRgb(WHITE); doc.setFontSize(7.5)
   doc.text('Smart Electricity Analytics Platform · Hyderabad, India', W/2, 145, { align: 'center' })
 
   setRgb(GRAY); doc.setFontSize(7)
-  const disclaimer = 'This report is generated automatically by the GridPulse AI Analytics Platform. Data is based on smart meter readings and machine learning model outputs. Figures are estimates and should be verified with your utility provider before making major infrastructure decisions. Carbon calculations use the India grid emission factor of 0.82 kg CO₂/kWh (CEA 2023).'
+  const disclaimer = `This report is generated automatically by the ${brand} AI Analytics Platform from a simulated demo fleet. Data is based on modelled smart meter readings and machine learning model outputs. Figures are estimates and should be verified with your utility provider before making major infrastructure decisions. Carbon calculations use the India grid emission factor of 0.82 kg CO2/kWh (CEA 2023).`
   doc.splitTextToSize(disclaimer, 170).forEach((l, i) => doc.text(l, 105, 240+i*7, { align: 'center' }))
 
   setRgb(CYAN); doc.setFontSize(7)
-  doc.text(`Generated by GridPulse Analytics v3.0  ·  ${new Date().toLocaleDateString('en-IN')}  ·  ${hh.id} ${hh.name}`, W/2, 285, { align: 'center' })
+  doc.text(`Generated by ${brand} Analytics  ·  ${new Date().toLocaleDateString('en-IN')}  ·  ${hh.id} ${hh.name}`, W/2, 285, { align: 'center' })
 
   // ── Save ───────────────────────────────────────────────────────────────
   onProgress('Finalising report…', 95)
   await new Promise(r => setTimeout(r, 100))
 
-  const filename = `GridPulse_${hh.name.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0,10)}.pdf`
+  const filename = `${brand.replace(/[^\w-]+/g, '_')}_${hh.name.replace(/\s+/g, '_')}_${new Date().toISOString().slice(0,10)}.pdf`
   doc.save(filename)
   onProgress('Done!', 100)
   return filename

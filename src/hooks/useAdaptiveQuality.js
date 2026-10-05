@@ -22,6 +22,7 @@ export function useAdaptiveQuality() {
     if (lowPower) {
       return {
         tier: 'low',
+        reducedMotion,
         dpr: [1, 1.15],
         starCount: 320,
         ambientParticles: 22,
@@ -33,6 +34,7 @@ export function useAdaptiveQuality() {
     if (balanced) {
       return {
         tier: 'balanced',
+        reducedMotion,
         dpr: [1, 1.45],
         starCount: 520,
         ambientParticles: 34,
@@ -43,6 +45,7 @@ export function useAdaptiveQuality() {
 
     return {
       tier: 'high',
+      reducedMotion,
       dpr: [1, 1.8],
       starCount: 780,
       ambientParticles: 50,

@@ -1,63 +1,57 @@
 /**
  * GridPulse — 3D Isometric City (Page 2)
- * Three.js buildings with Bloom post-processing + OrbitControls
+ * One building per smart meter. Heights ease toward the current kWh by mutating
+ * mesh transforms inside useFrame — no React state updates per frame.
  */
 import { useRef, useMemo, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls, Text } from '@react-three/drei'
-import { EffectComposer, Bloom, ChromaticAberration } from '@react-three/postprocessing'
+import { EffectComposer, Bloom } from '@react-three/postprocessing'
 import * as THREE from 'three'
-import { HOUSEHOLDS } from './data/households'
+import { typeColor } from './utils/gridMath'
 
-function getColor(type) {
-  return type === 'Industrial' ? new THREE.Color('#ffaa00')
-    : type === 'Commercial' ? new THREE.Color('#00ffcc')
-    : new THREE.Color('#00d4ff')
-}
+const MAX_KWH = 15
+const MAX_HEIGHT = 4
 
-function Building({ position, height, color, id, isSelected, onClick }) {
-  const meshRef = useRef()
+function Building({ x, z, height, color, id, isSelected, onSelect }) {
+  const bodyRef = useRef()
+  const roofRef = useRef()
+  const labelRef = useRef()
+  const currentH = useRef(0.01)
   const [hovered, setHovered] = useState(false)
-  const springRef = useRef(0)
-  const [displayH, setDisplayH] = useState(0)
 
   useFrame((_, delta) => {
-    if (springRef.current < 1) {
-      springRef.current = Math.min(1, springRef.current + delta * 1.2)
-      setDisplayH(height * springRef.current)
-    }
-    if (meshRef.current) {
+    const next = currentH.current + (height - currentH.current) * Math.min(1, delta * 4)
+    currentH.current = Math.max(0.01, next)
+    const h = currentH.current
+    if (bodyRef.current) {
+      bodyRef.current.scale.y = h
+      bodyRef.current.position.y = h / 2
+      const mat = bodyRef.current.material
       const targetEmissive = hovered || isSelected ? 2.0 : 0.8
-      meshRef.current.material.emissiveIntensity +=
-        (targetEmissive - meshRef.current.material.emissiveIntensity) * delta * 6
+      mat.emissiveIntensity += (targetEmissive - mat.emissiveIntensity) * Math.min(1, delta * 6)
     }
+    if (roofRef.current) roofRef.current.position.y = h + 0.02
+    if (labelRef.current) labelRef.current.position.y = h + 0.4
   })
 
-  const h = displayH || 0.01
   return (
-    <group position={[position[0], h / 2, position[2]]} onClick={onClick}>
-      <mesh ref={meshRef}
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
+    <group position={[x, 0, z]}>
+      <mesh
+        ref={bodyRef}
+        onClick={(e) => { e.stopPropagation(); onSelect() }}
+        onPointerOver={(e) => { e.stopPropagation(); setHovered(true); document.body.style.cursor = 'pointer' }}
+        onPointerOut={() => { setHovered(false); document.body.style.cursor = 'auto' }}
       >
-        <boxGeometry args={[0.7, h, 0.7]} />
-        <meshStandardMaterial
-          color={color}
-          emissive={color}
-          emissiveIntensity={0.8}
-          roughness={0.2}
-          metalness={0.8}
-          transparent
-          opacity={0.85}
-        />
+        <boxGeometry args={[0.7, 1, 0.7]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.8} roughness={0.2} metalness={0.8} transparent opacity={0.85} />
       </mesh>
-      {/* Rooftop glow */}
-      <mesh position={[0, h / 2 + 0.02, 0]}>
-        <planeGeometry args={[0.7, 0.7]} />
-        <meshBasicMaterial color={color} transparent opacity={0.4} side={THREE.DoubleSide} />
+      <mesh ref={roofRef} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[isSelected ? 0.95 : 0.7, isSelected ? 0.95 : 0.7]} />
+        <meshBasicMaterial color={isSelected ? '#ffffff' : color} transparent opacity={isSelected ? 0.7 : 0.4} side={THREE.DoubleSide} />
       </mesh>
-      {hovered && (
-        <Text position={[0, h / 2 + 0.4, 0]} fontSize={0.18} color="#ffffff" anchorX="center">
+      {(hovered || isSelected) && (
+        <Text ref={labelRef} position={[0, height + 0.4, 0]} fontSize={0.2} color="#ffffff" anchorX="center">
           {id}
         </Text>
       )}
@@ -65,67 +59,57 @@ function Building({ position, height, color, id, isSelected, onClick }) {
   )
 }
 
-function GridFloor() {
+function GridFloor({ onClick }) {
   return (
-    <gridHelper args={[20, 20, '#00d4ff', '#00d4ff']}
-      position={[0, -0.01, 0]}
-      material-opacity={0.08}
-      material-transparent
-    />
+    <>
+      <gridHelper args={[20, 20, '#00d4ff', '#00d4ff']} position={[0, -0.01, 0]} material-opacity={0.08} material-transparent />
+      {/* Invisible catch plane so clicking empty ground clears the selection */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} onClick={onClick}>
+        <planeGeometry args={[20, 20]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </>
   )
 }
 
-export default function CityCanvas3D({ filterZone, hour, onSelectHousehold }) {
-  const [autoRotate, setAutoRotate] = useState(true)
-  const [selected, setSelected] = useState(null)
+export default function CityCanvas3D({ buildings, selectedIdx, onSelect, hour, autoRotate = true, bloomIntensity = 1.5, dpr = [1, 1.5] }) {
+  const [userInteracted, setUserInteracted] = useState(false)
 
-  const filtered = useMemo(() =>
-    HOUSEHOLDS.filter(h => filterZone === 'all' || h.zone === filterZone),
-    [filterZone]
-  )
-
-  // Layout: 5 columns × 3 rows
-  const layout = useMemo(() => filtered.map((hh, i) => {
-    const col = i % 5
-    const row = Math.floor(i / 5)
-    return {
-      ...hh,
-      x: (col - 2) * 2,
-      z: (row - 1) * 2,
-      height: (hh.avgKwh / 15) * 4,
-      color: getColor(hh.type),
-    }
-  }), [filtered])
+  // Fixed 5×3 lot per meter (by fleet index) so filtering never reshuffles the skyline.
+  const layout = useMemo(() => buildings.map((b) => ({
+    ...b,
+    x: ((b.idx % 5) - 2) * 2,
+    z: (Math.floor(b.idx / 5) - 1) * 2,
+    height: Math.max(0.05, Math.min(b.kwh, MAX_KWH) / MAX_KWH * MAX_HEIGHT),
+    color: new THREE.Color(typeColor(b.type)),
+  })), [buildings])
 
   return (
     <Canvas
       camera={{ position: [8, 10, 10], fov: 50 }}
-      gl={{
-        antialias: true,
-        toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.2,
-      }}
-      style={{ width: '100%', height: '280px', background: 'transparent' }}
+      dpr={dpr}
+      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.2, powerPreference: 'high-performance' }}
+      aria-label={`3D city view — ${layout.length} meters, building height shows consumption at ${String(hour).padStart(2, '0')}:00`}
+      role="img"
+      style={{ width: '100%', height: 300, background: 'transparent', touchAction: 'none' }}
     >
       <ambientLight intensity={0.3} />
-      <directionalLight position={[10, 15, 10]} intensity={1.0} color="#00d4ff" castShadow />
+      <directionalLight position={[10, 15, 10]} intensity={1.0} color="#00d4ff" />
       <pointLight position={[0, 8, 0]} intensity={1.5} color="#00ffcc" distance={20} />
       <pointLight position={[-5, 3, -5]} intensity={0.8} color="#ffaa00" distance={15} />
 
-      <GridFloor />
+      <GridFloor onClick={() => onSelect?.(null)} />
 
       {layout.map(b => (
         <Building
           key={b.id}
           id={b.id}
-          position={[b.x, 0, b.z]}
+          x={b.x}
+          z={b.z}
           height={b.height}
           color={b.color}
-          isSelected={selected === b.id}
-          onClick={() => {
-            setSelected(b.id)
-            onSelectHousehold?.(b)
-          }}
+          isSelected={selectedIdx === b.idx}
+          onSelect={() => onSelect?.(selectedIdx === b.idx ? null : b.idx)}
         />
       ))}
 
@@ -134,19 +118,14 @@ export default function CityCanvas3D({ filterZone, hour, onSelectHousehold }) {
         dampingFactor={0.05}
         minDistance={5}
         maxDistance={30}
-        autoRotate={autoRotate}
+        maxPolarAngle={Math.PI / 2.1}
+        autoRotate={autoRotate && !userInteracted && selectedIdx === null}
         autoRotateSpeed={0.5}
-        onStart={() => setAutoRotate(false)}
+        onStart={() => setUserInteracted(true)}
       />
 
       <EffectComposer>
-        <Bloom
-          intensity={1.5}
-          luminanceThreshold={0.2}
-          luminanceSmoothing={0.9}
-          mipmapBlur
-        />
-        <ChromaticAberration offset={[0.002, 0.002]} />
+        <Bloom intensity={bloomIntensity} luminanceThreshold={0.2} luminanceSmoothing={0.9} mipmapBlur />
       </EffectComposer>
     </Canvas>
   )

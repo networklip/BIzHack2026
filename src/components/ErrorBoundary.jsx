@@ -75,7 +75,7 @@ function DefaultErrorFallback({ onRetry, label, error }) {
         onClick={onRetry}
         style={{
           padding: '8px 20px', background: 'rgba(0,212,255,0.1)', border: `1px solid ${COLORS.primary}`,
-          borderRadius: 6, color: COLORS.primary, fontFamily: 'Orbitron, monospace', fontSize: 10,
+          borderRadius: 4, color: COLORS.primary, fontFamily: 'Orbitron, monospace', fontSize: 10,
           fontWeight: 700, letterSpacing: 1, cursor: 'pointer', transition: 'all 0.2s',
         }}
         onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,212,255,0.2)'}
@@ -132,7 +132,7 @@ export function Skeleton({ h = 120, w = '100%', radius = 8 }) {
 // ── 3D Loading State ────────────────────────────────────────────────────────
 export function ThreeDLoading({ label = 'Initializing 3D Engine' }) {
   return (
-    <div style={{
+    <div role="status" aria-live="polite" style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       height: '100%', minHeight: 200, gap: 12,
     }}>

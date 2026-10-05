@@ -1,21 +1,18 @@
 import { pageToPath, pathToPage } from './navigation'
+import { getIstHour } from '../utils/gridMath'
 
 const DEFAULT_FILTERS = { zone: 'all', type: 'all', hour: 14, date: null }
-function getIstHour() {
-  return parseInt(
-    new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }),
-    10
-  )
-}
 
 export const DEFAULT_SETTINGS = {
   defaultPage: 'hero',
   defaultZone: 'all',
   autoRotateCity: true,
+  profile: { name: 'Grid Administrator' },
   notifications: { enabled: true, critical: true, warnings: true, info: true, sound: false },
   ai: { verbosity: 'concise', languageMode: 'technical', proactiveAlerts: true, showPoweredBy: true },
   visual: { bloomIntensity: 1.5, particleSpeed: 1.0, scanlines: true, reducedMotion: false },
   export: { format: 'csv', dateRange: 30, includeAnomalies: true, brandingName: 'GridPulse' },
+  layout: { briefingCollapsed: false },
 }
 
 export function mergeSettings(settings) {
@@ -23,11 +20,19 @@ export function mergeSettings(settings) {
   return {
     ...DEFAULT_SETTINGS,
     ...source,
+    profile: { ...DEFAULT_SETTINGS.profile, ...(source.profile || {}) },
     notifications: { ...DEFAULT_SETTINGS.notifications, ...(source.notifications || {}) },
     ai: { ...DEFAULT_SETTINGS.ai, ...(source.ai || {}) },
     visual: { ...DEFAULT_SETTINGS.visual, ...(source.visual || {}) },
     export: { ...DEFAULT_SETTINGS.export, ...(source.export || {}) },
+    layout: { ...DEFAULT_SETTINGS.layout, ...(source.layout || {}) },
   }
+}
+
+const AI_PAGE_TARGETS = {
+  page1: 'hero', page2: 'city', page3: 'analytics', page4: 'heatmap',
+  page5: 'comparison', page6: 'detail', page7: 'efficiency', page8: 'stress',
+  page9: 'globe', page10: 'leaderboard', page11: 'challenges', profile: 'profile',
 }
 
 export const createUISlice = (set, get) => ({
@@ -39,7 +44,7 @@ export const createUISlice = (set, get) => ({
     const nextPage = pathToPage(pageToPath(page))
     const nextPath = pageToPath(nextPage)
     const shouldNavigate = options.navigate !== false
-    const shouldTransition = options.transition !== false
+    const shouldTransition = options.transition !== false && get().currentPage !== nextPage
 
     if (shouldNavigate && get().navigate) {
       get().navigate(nextPath, options.replace ? { replace: true } : undefined)
@@ -67,11 +72,15 @@ export const createUISlice = (set, get) => ({
   // Household
   selectedHousehold: null,
   setSelectedHousehold: (hh) => set({ selectedHousehold: hh }),
+  openHousehold: (idx) => {
+    set({ selectedHousehold: idx })
+    get().setPage('detail')
+  },
 
   // Filters
   filters: DEFAULT_FILTERS,
   setFilter: (key, val) => set((s) => ({ filters: { ...s.filters, [key]: val } })),
-  resetFilters: () => set({ filters: DEFAULT_FILTERS }),
+  resetFilters: () => set((s) => ({ filters: { ...DEFAULT_FILTERS, hour: s.filters.hour } })),
   timelineMode: 'live',
   timelinePlaying: false,
   setTimelineMode: (mode) => set((s) => ({
@@ -93,11 +102,16 @@ export const createUISlice = (set, get) => ({
   chatHistory: [],
   addMessage: (msg) => set((s) => ({ chatHistory: [...s.chatHistory.slice(-19), msg] })),
   clearChat: () => set({ chatHistory: [] }),
+
+  // Overlays
   commandPaletteOpen: false,
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   toggleCommandPalette: () => set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen })),
+  shortcutsOpen: false,
+  setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
   onboardingSeen: false,
   dismissOnboarding: () => set({ onboardingSeen: true }),
+  replayOnboarding: () => set({ onboardingSeen: false }),
   focusedCityId: null,
   setFocusedCityId: (cityId) => set({ focusedCityId: cityId || null }),
   clearFocusedCity: () => set({ focusedCityId: null }),
@@ -107,10 +121,6 @@ export const createUISlice = (set, get) => ({
   notifTab: 'all',
   setNotifDrawerOpen: (v) => set({ notifDrawerOpen: v }),
   setNotifTab: (t) => set({ notifTab: t }),
-
-  // Theme
-  theme: 'dark',
-  toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
 
   // Settings
   settings: DEFAULT_SETTINGS,
@@ -124,30 +134,46 @@ export const createUISlice = (set, get) => ({
       return { settings }
     }),
 
+  // Gamification
+  joinedChallenges: [],
+  toggleChallenge: (id) => set((s) => ({
+    joinedChallenges: s.joinedChallenges.includes(id)
+      ? s.joinedChallenges.filter((c) => c !== id)
+      : [...s.joinedChallenges, id],
+  })),
+  reportsGenerated: 0,
+  recordReportGenerated: () => set((s) => ({ reportsGenerated: s.reportsGenerated + 1 })),
+
   // Demo mode
   demoMode: false,
   demoPage: 0,
   toggleDemoMode: () => set((s) => ({ demoMode: !s.demoMode, demoPage: 0 })),
-  advanceDemoPage: () => set((s) => ({ demoPage: (s.demoPage + 1) % 11 })),
+  advanceDemoPage: (count) => set((s) => ({ demoPage: (s.demoPage + 1) % count })),
+  setDemoPage: (page) => set({ demoPage: page }),
 
-  // AI dispatch
-  dispatchAction: (action, target) => {
-    const pageMap = {
-      page1:'hero', page2:'city', page3:'analytics', page4:'heatmap',
-      page5:'comparison', page6:'detail', page7:'efficiency', page8:'stress',
-      page9:'globe', page10:'leaderboard', page11:'challenges', profile:'profile',
-    }
+  // AI dispatch — the chat assistant returns {action, target} JSON for dashboard control
+  dispatchAction: (action, target = '') => {
+    const t = String(target)
     if (action === 'navigate') {
-      get().setPage(pageMap[target] || target)
+      get().setPage(AI_PAGE_TARGETS[t] || t)
     }
     if (action === 'filter') {
-      if (target === 'reset') get().resetFilters()
-      else { const [k,v]=target.split(':'); get().setFilter(k,v) }
+      if (t === 'reset') get().resetFilters()
+      else {
+        const [k, v] = t.split(':')
+        if (k === 'hour') {
+          get().setTimelineMode('replay')
+          get().setTimelineHour(v)
+        } else if (k === 'zone' || k === 'type') {
+          const normalized = v ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : 'all'
+          get().setFilter(k, v === 'all' ? 'all' : normalized)
+        }
+      }
     }
-    if (action === 'open_panel' && target.startsWith('household:')) {
-      set({ selectedHousehold: parseInt(target.split(':')[1], 10)-1 })
-      get().setPage('detail')
+    if (action === 'open_panel' && t.startsWith('household:')) {
+      const idx = parseInt(t.split(':')[1], 10) - 1
+      if (Number.isFinite(idx) && idx >= 0 && idx < 15) get().openHousehold(idx)
     }
-    if (action === 'export') window.dispatchEvent(new CustomEvent('gridpulse:export', { detail: target }))
+    if (action === 'export') get().exportData(t === 'json' ? 'json' : undefined)
   },
 })

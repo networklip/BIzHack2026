@@ -1,860 +1,77 @@
 /**
- * GridPulse V3 — Main Application Entry
- * 11 pages · Live WebSocket · Notifications · Demo Mode · PDF Reports
- * AI Insights · Theme System · Settings · Global Grid Globe · Leaderboard · Challenges
+ * GridPulse V3 — Application shell
+ * Routing, layout chrome, URL ⇄ store sync, global shortcuts. Every page is lazy-loaded
+ * so the first paint ships without chart.js or three.js.
  */
-import { useEffect, useRef, useState, lazy, Suspense, memo } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { useGridStore } from './store'
 import { useLiveData } from './hooks/useLiveData'
 import { useAdaptiveQuality } from './hooks/useAdaptiveQuality'
 import { useViewport } from './hooks/useViewport'
-import { PAGE_ROUTE_MAP, pageToPath, pathToPage } from './store/navigation'
-import AIChatBubble from './AIChatBubble'
-import { NotificationBell } from './NotificationCenter'
+import { pathToPage } from './store/navigation'
 import { DemoModeTour } from './DemoMode'
-import { PDFProgressOverlay, usePDFReport } from './PDFOverlay'
 import { CommandPalette } from './components/CommandPalette'
 import { ErrorBoundary, Skeleton } from './components/ErrorBoundary'
 import { OnboardingOverlay } from './components/OnboardingOverlay'
 import { OperatorBriefing } from './components/OperatorBriefing'
 import { TimelineControlBar } from './components/TimelineControlBar'
+import { ShortcutsOverlay } from './components/ShortcutsOverlay'
+import { AmbientParticles } from './components/AmbientParticles'
+import { AppNav, NAV_ITEMS } from './components/AppNav'
 import { ToastContainer } from './hooks/useToast'
-import { PARTICLE_CAPS, TARIFF_RATES, CLUSTER_NAMES, INDIA_PEAK_HOURS } from './constants'
+import { PAGE_LABELS } from './constants'
 import { HOUSEHOLDS as HH } from './data/households'
-import { CITY_BLUEPRINTS } from './data/globeWorldData'
-import { Line, Bar, Doughnut, Bubble } from 'react-chartjs-2'
-import { CHART_DEFAULTS } from './utils/chartConfig'
-import { sr, getHourly, getIstHour, polarToCartesian, describeArc } from './utils/gridMath'
-import { normalizeKpis, normalizeGridPulse, normalizeVisualSettings } from './utils/normalize'
-import { Panel } from './components/ui/Panel'
-import { Stat } from './components/ui/Stat'
-import { SectionTitle } from './components/ui/SectionTitle'
+import { getIstHour } from './utils/gridMath'
+import { normalizeVisualSettings } from './utils/normalize'
 
-const CityCanvas3D   = lazy(() => import('./CityCanvas3D'))
-const HeatmapTerrain = lazy(() => import('./HeatmapTerrain'))
-const AIInsightFeed  = lazy(() => import('./AIInsightFeed'))
-const PageProfile    = lazy(() => import('./PageProfile'))
-const PageGlobe      = lazy(() => import('./PageGlobe'))
+const AIChatBubble = lazy(() => import('./AIChatBubble'))
+const PageHero = lazy(() => import('./PageHero'))
+const PageCity = lazy(() => import('./PageCity'))
+const PageAnalytics = lazy(() => import('./PageAnalytics'))
+const PageHeatmap = lazy(() => import('./PageHeatmap'))
+const PageComparison = lazy(() => import('./PageComparison'))
+const PageDetail = lazy(() => import('./PageDetail'))
+const PageEfficiency = lazy(() => import('./PageEfficiency'))
+const PageStress = lazy(() => import('./PageStress'))
+const PageProfile = lazy(() => import('./PageProfile'))
+const PageGlobe = lazy(() => import('./PageGlobe'))
 const PageLeaderboard = lazy(() => import('./PageLeaderboard'))
 const PageChallenges = lazy(() => import('./PageChallenges'))
 
 const FILTER_ZONE_OPTIONS = new Set(['all', 'North', 'South', 'East', 'West'])
 const FILTER_TYPE_OPTIONS = new Set(['all', 'Residential', 'Commercial', 'Industrial', 'residential', 'commercial', 'industrial'])
+const SHORTCUT_PAGES = { ...Object.fromEntries(NAV_ITEMS.map(i => [i.key, i.page])), '=': 'profile' }
 
-// ─── Shared UI ───────────────────────────────────────────────────────────────
+const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color'])
 
-// ─── Ambient particles ────────────────────────────────────────────────────────
-const AmbientParticles = memo(function AmbientParticles({ speed=1, count=PARTICLE_CAPS.ambient }) {
-  const ref = useRef()
-  useEffect(() => {
-    const c=ref.current; if(!c)return
-    const ctx=c.getContext('2d')
-    const COUNT = count
-    const pts=Array.from({length:COUNT},()=>({x:Math.random()*window.innerWidth,y:Math.random()*window.innerHeight,vx:(Math.random()-0.5)*0.25*speed,vy:(Math.random()-0.5)*0.25*speed,r:Math.random()*1.5+0.5,o:Math.random()*0.07+0.02}))
-    let frame
-    const draw=()=>{
-      c.width=window.innerWidth;c.height=window.innerHeight
-      ctx.clearRect(0,0,c.width,c.height)
-      pts.forEach(p=>{p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x=c.width;if(p.x>c.width)p.x=0;if(p.y<0)p.y=c.height;if(p.y>c.height)p.y=0;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fillStyle=`rgba(0,212,255,${p.o})`;ctx.fill()})
-      frame=requestAnimationFrame(draw)
-    }
-    draw()
-    return ()=>cancelAnimationFrame(frame)
-  },[count, speed])
-  return <canvas ref={ref} style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:1,width:'100%',height:'100%'}}/>
-})
-
-// ─── PAGE 1: Hero ─────────────────────────────────────────────────────────────
-function PageHero() {
-  const { isMobile, isTablet } = useViewport()
-  const kpis = useGridStore(s => s.kpis)
-  const alerts = useGridStore(s => s.alerts)
-  const setPage = useGridStore(s => s.setPage)
-  const safeKpis = normalizeKpis(kpis)
-  const householdCount = HH.length
-  const activeAlerts = (Array.isArray(alerts) ? alerts : []).filter((a) => a && a.status !== 'resolved').length
-  const currentHour = getIstHour()
-  const nextHourForecast = HH.reduce((sum, hh, i) => sum + getHourly(i, (currentHour + 1) % 24), 0)
-  const clusterCount = Object.keys(CLUSTER_NAMES).length
-  const avgMonthlyBill = Math.round((safeKpis.total_kwh / Math.max(householdCount, 1)) * 30 * TARIFF_RATES.Standard)
-  const capabilities = [
-    { icon: '🔮', label: 'Forecast', value: `${nextHourForecast.toFixed(0)} kWh`, unit: 'Next-hour predicted load', color: '#00d4ff', page: 'analytics', live: true },
-    { icon: '🚨', label: 'Anomaly', value: String(activeAlerts), unit: 'Flagged live', color: '#ff4444', page: 'stress', live: true },
-    { icon: '👥', label: 'Cluster', value: String(clusterCount), unit: 'Behavior segments', color: '#8855ff', page: 'analytics', live: false },
-    { icon: '⚡', label: 'Peak', value: `${INDIA_PEAK_HOURS.start}:00–${INDIA_PEAK_HOURS.end}:00`, unit: 'IST peak window', color: '#ffaa00', page: 'stress', live: false },
-    { icon: '💸', label: 'Bill', value: `₹${avgMonthlyBill.toLocaleString('en-IN')}`, unit: 'Avg monthly estimate', color: '#00ff88', page: 'detail', live: true },
-  ]
-  return (
-    <div style={{padding:20}}>
-      <div style={{minHeight:380,display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',textAlign:'center',position:'relative',overflow:'hidden'}}>
-        {[180,260,340].map((r,i)=>(
-          <div key={i} style={{position:'absolute',width:r,height:r,borderRadius:'50%',border:`1px solid rgba(0,212,255,${0.07-i*0.01})`,animation:`spin ${18+i*7}s linear infinite`,animationDirection:i%2?'reverse':'normal'}}/>
-        ))}
-        <div style={{position:'relative',zIndex:2}}>
-          <div style={{fontSize:9,letterSpacing:3,color:'#00ffcc',marginBottom:12,fontWeight:600}}>GLOBAL GRID INTELLIGENCE · LIVE OPERATIONS</div>
-          <div style={{fontFamily:'Orbitron,monospace',fontSize:isMobile?30:38,fontWeight:900,letterSpacing:isMobile?4:6,color:'#fff',textShadow:'0 0 30px rgba(0,212,255,0.7),0 0 60px rgba(0,212,255,0.3)',marginBottom:8}}>GRIDPULSE</div>
-          <div style={{fontSize:13,color:'rgba(224,244,255,0.55)',letterSpacing:2,marginBottom:36}}>See the energy your meters never showed you</div>
-          <div style={{display:'flex',gap:12,justifyContent:'center',flexWrap:'wrap'}}>
-            {[['⚡ LAUNCH DASHBOARD','city','#00d4ff'],['VIEW ANALYTICS','analytics','#00ffcc']].map(([t,p,c])=>(
-              <button key={p} onClick={()=>setPage(p)} style={{background:`linear-gradient(135deg,${c}22,${c}0d)`,border:`1px solid ${c}`,color:c,fontFamily:'Orbitron,monospace',fontSize:10,fontWeight:700,letterSpacing:2,padding:'11px 28px',borderRadius:4,cursor:'pointer',transition:'all 0.3s',textTransform:'uppercase'}}
-                onMouseEnter={e=>{e.currentTarget.style.boxShadow=`0 0 20px ${c}44`;e.currentTarget.style.transform='translateY(-2px)'}}
-                onMouseLeave={e=>{e.currentTarget.style.boxShadow='none';e.currentTarget.style.transform='none'}}
-              >{t}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <Panel style={{padding:14,marginTop:8}}>
-        <SectionTitle>AI Models Running Live</SectionTitle>
-        <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(5,1fr)',gap:8}}>
-          {capabilities.map(cap=>(
-            <button key={cap.label} onClick={()=>setPage(cap.page)} style={{display:'block',width:'100%',background:'none',border:'none',padding:0,margin:0,font:'inherit',color:'inherit',textAlign:'inherit',cursor:'pointer'}}>
-              <Stat label={`${cap.icon} ${cap.label}`} value={cap.value} unit={cap.unit} color={cap.color} live={cap.live}/>
-            </button>
-          ))}
-        </div>
-      </Panel>
-
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginTop:8}}>
-        <Stat label="Total Consumption" value={`${safeKpis.total_kwh}`} unit="kWh today" live />
-        <Stat label="Grid Stress" value={`${Math.round(safeKpis.grid_stress)}%`} unit="Current load" color="#ffaa00" live />
-        <Stat label="Active Alerts" value={activeAlerts} unit="Requires attention" color="#ff4444" live />
-        <Stat label="Carbon Today" value={Math.round(safeKpis.total_kwh*0.82)} unit="kg CO₂ (0.82/kWh)" color="#00ff88" live />
-      </div>
-      <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
-    </div>
-  )
+/** True when keystrokes belong to a text field — checkboxes and sliders don't swallow page shortcuts. */
+function isEditableTarget(target) {
+  if (!target) return false
+  const tag = target.tagName
+  if (tag === 'INPUT') return !NON_TEXT_INPUTS.has(String(target.type).toLowerCase())
+  return tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
 }
 
-// ─── PAGE 2: City ─────────────────────────────────────────────────────────────
-function PageCity() {
-  const { isTablet } = useViewport()
-  const filters = useGridStore(s => s.filters)
-  const setFilter = useGridStore(s => s.setFilter)
-  const setTimelineMode = useGridStore(s => s.setTimelineMode)
-  const setTimelineHour = useGridStore(s => s.setTimelineHour)
-  const wsConnected = useGridStore(s => s.wsConnected)
-  const gridPulse = useGridStore(s => s.gridPulse)
-  const getLiveKwh = useGridStore(s => s.getLiveKwh)
-  const focusedCityId = useGridStore(s => s.focusedCityId)
-  const safeGridPulse = normalizeGridPulse(gridPulse)
-
-  const cityName = focusedCityId ? (CITY_BLUEPRINTS.find(c => c.id === focusedCityId)?.name || 'CITY').toUpperCase() : 'CITY'
-
-  const hotHH = HH.reduce((best,hh,i)=>{
-    const k=getLiveKwh(i+1)||hh.avgKwh
-    return k>best.kwh?{...hh,kwh:k,idx:i}:best
-  },{kwh:0})
-
-  const effHH = [...HH].sort((a,b)=>b.effScore-a.effScore)[0]
-  const zoneBreakdown = ['North','South','East','West'].map((z) => {
-    const value = HH
-      .map((hh, i) => ({ hh, kwh: getLiveKwh(i + 1) || hh.avgKwh }))
-      .filter(({ hh }) => hh.zone === z)
-      .reduce((sum, item) => sum + item.kwh, 0)
-    return [z, Math.round(value * 10) / 10]
-  })
-  const maxZoneValue = Math.max(1, ...zoneBreakdown.map(([, v]) => v))
-
-  return (
-    <div style={{padding:16}}>
-      <SectionTitle>{cityName} Dashboard — Smart Meter Network</SectionTitle>
-      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 270px',gap:12}}>
-        <Panel style={{padding:14}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10,flexWrap:'wrap',gap:6}}>
-            <div style={{display:'flex',alignItems:'center',gap:10}}>
-              <div style={{fontSize:10,color:'rgba(224,244,255,0.5)'}}>{cityName} VIEW — <span style={{color:'#00ffcc'}}>{String(filters.hour).padStart(2,'0')}:00 IST</span></div>
-              {/* LIVE badge */}
-              <div style={{display:'flex',alignItems:'center',gap:4,fontSize:8,fontWeight:700,letterSpacing:1,padding:'2px 7px',borderRadius:3,background:wsConnected?'rgba(0,255,136,0.15)':'rgba(100,100,100,0.15)',border:`1px solid ${wsConnected?'#00ff88':'#666'}`,color:wsConnected?'#00ff88':'#888'}}>
-                <span style={{width:5,height:5,borderRadius:'50%',background:wsConnected?'#00ff88':'#666',animation:wsConnected?'wsLivePulse 1.5s ease-in-out infinite':undefined,display:'inline-block'}}/>
-                LIVE
-              </div>
-            </div>
-            <div style={{display:'flex',gap:5}}>
-              {['all','North','South','East','West'].map(z=>(
-                <button key={z} onClick={()=>setFilter('zone',z)} style={{background:filters.zone===z?'rgba(0,212,255,0.12)':'transparent',border:`1px solid ${filters.zone===z?'#00d4ff':'rgba(0,212,255,0.15)'}`,color:filters.zone===z?'#00d4ff':'rgba(224,244,255,0.5)',fontSize:9,padding:'4px 8px',borderRadius:3,cursor:'pointer',transition:'all 0.2s'}}>{z==='all'?'ALL':z}</button>
-              ))}
-            </div>
-          </div>
-          <Suspense fallback={<Skeleton h={280}/>}>
-            <CityCanvas3D filterZone={filters.zone} hour={filters.hour}/>
-          </Suspense>
-          <div style={{marginTop:12}}>
-            <div style={{display:'flex',justifyContent:'space-between',fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:4}}>
-              {['0:00','6:00','12:00','18:00','24:00'].map(t=><span key={t}>{t}</span>)}
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={23}
-              value={filters.hour}
-              onChange={e => {
-                setTimelineMode('replay')
-                setTimelineHour(parseInt(e.target.value, 10))
-              }}
-              style={{width:'100%',accentColor:'#00d4ff'}}
-            />
-          </div>
-        </Panel>
-
-        <div style={{display:'flex',flexDirection:'column',gap:8}}>
-          {/* Live grid pulse stats */}
-          <Stat label="Grid Total Now" value={`${safeGridPulse ? safeGridPulse.total_kwh_now.toFixed(1) : 847} kWh`} unit="Live aggregate" live />
-          <Stat label="Grid Stress" value={`${safeGridPulse ? Math.round(safeGridPulse.grid_stress_pct) : 68}%`} unit="Real-time" color="#ffaa00" live />
-
-          {/* Hottest household card */}
-          <Panel style={{padding:12}}>
-            <div style={{fontSize:9,letterSpacing:1,color:'rgba(224,244,255,0.4)',marginBottom:6}}>🔥 HOTTEST RIGHT NOW</div>
-            <div style={{fontFamily:'Orbitron,monospace',fontSize:11,color:'#ff4444'}}>{hotHH.id}</div>
-            <div style={{fontSize:10,color:'rgba(224,244,255,0.7)',marginTop:2}}>{hotHH.name}</div>
-            <div style={{fontFamily:'Orbitron,monospace',fontSize:16,color:'#ff4444',marginTop:4}}>{hotHH.kwh?.toFixed(2)} kWh</div>
-          </Panel>
-
-          {/* Most efficient card */}
-          <Panel style={{padding:12}}>
-            <div style={{fontSize:9,letterSpacing:1,color:'rgba(224,244,255,0.4)',marginBottom:6}}>✅ MOST EFFICIENT TODAY</div>
-            <div style={{fontFamily:'Orbitron,monospace',fontSize:11,color:'#00ff88'}}>{effHH.id}</div>
-            <div style={{fontSize:10,color:'rgba(224,244,255,0.7)',marginTop:2}}>{effHH.name}</div>
-            <div style={{fontFamily:'Orbitron,monospace',fontSize:16,color:'#00ff88',marginTop:4}}>Score: {effHH.effScore}</div>
-          </Panel>
-
-          <Panel style={{padding:12}}>
-            <div style={{fontSize:9,letterSpacing:1,color:'rgba(224,244,255,0.4)',marginBottom:8}}>ZONE BREAKDOWN</div>
-            {zoneBreakdown.map(([z,v])=>(
-              <div key={z} style={{marginBottom:8}}>
-                <div style={{display:'flex',justifyContent:'space-between',fontSize:10,marginBottom:3}}>
-                  <span style={{color:'rgba(224,244,255,0.6)'}}>{z}</span>
-                  <span style={{color:'#00d4ff',fontFamily:'Orbitron,monospace',fontSize:9}}>{v} kWh</span>
-                </div>
-                <div style={{height:4,background:'rgba(255,255,255,0.08)',borderRadius:2}}>
-                  <div style={{height:'100%',width:`${v/maxZoneValue*100}%`,background:'#00d4ff',borderRadius:2,transition:'width 0.6s ease'}}/>
-                </div>
-              </div>
-            ))}
-          </Panel>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ─── PAGE 3: Analytics ────────────────────────────────────────────────────────
-function PageAnalytics() {
-  const { isMobile, isTablet } = useViewport()
-  const hours=Array.from({length:24},(_,i)=>`${i}h`)
-  let actual=[],forecast=[],upper=[],lower=[]
-  for(let i=0;i<24;i++){
-    let v=0;HH.forEach((_,hi)=>v+=getHourly(hi,i));v=parseFloat(v.toFixed(1));actual.push(v)
-    const f=parseFloat((v+(sr(99,i)-0.5)*4).toFixed(1));forecast.push(f);upper.push(parseFloat((f+3).toFixed(1)));lower.push(Math.max(0,parseFloat((f-3).toFixed(1))))
-  }
-  const segments=['Night Heavy User','Morning Spiker','Steady Industrial','Efficient Daytime','Weekend Anomaly']
-  const segColors=['#00d4ff','#00ffcc','#ffaa00','#00ff88','#ff4444']
-  const bubbleDS=segments.map((s,si)=>({label:s,data:HH.filter(h=>h.segment===s).map((h,i)=>({x:h.avgKwh,y:h.effScore,r:7+i*1.5})),backgroundColor:segColors[si]+'44',borderColor:segColors[si],borderWidth:1.5}))
-
-  return (
-    <div style={{padding:16}}>
-      <SectionTitle>Analytics — AI-Powered Energy Intelligence</SectionTitle>
-
-      {/* AI explainer banner */}
-      <div style={{background:'linear-gradient(135deg,rgba(0,212,255,0.08),rgba(0,255,204,0.05))',border:'1px solid rgba(0,212,255,0.25)',borderRadius:10,padding:'14px 18px',marginBottom:12,display:'flex',gap:16,flexWrap:'wrap'}}>
-        <div style={{flex:1,minWidth:200}}>
-          <div style={{fontFamily:'Orbitron,monospace',fontSize:10,fontWeight:700,color:'#00ffcc',marginBottom:6,letterSpacing:1}}>🤖 HOW AI WORKS HERE</div>
-          <div style={{display:'flex',flexDirection:'column',gap:5}}>
-            {[
-              ['🔮','Predicts tomorrow\'s electricity demand 24 hours ahead — so the grid never gets surprised'],
-              ['🚨','Automatically spots unusual spikes or faults — like a security camera for your meter'],
-              ['👥','Groups households by behaviour — night owls, morning users, steady factories'],
-              ['⚡','Flags hours likely to overload the grid before they happen'],
-              ['💸','Estimates your exact monthly bill and suggests the cheapest tariff plan'],
-            ].map(([icon,text])=>(
-              <div key={icon} style={{display:'flex',gap:8,alignItems:'flex-start'}}>
-                <span style={{fontSize:13,flexShrink:0}}>{icon}</span>
-                <span style={{fontSize:10,color:'rgba(224,244,255,0.7)',lineHeight:1.4}}>{text}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'1fr 1fr',gap:8,alignSelf:'center',width:isTablet?'100%':'auto'}}>
-          {[['94.2%','Overall AI Accuracy','#00ff88'],['1,080','Anomalies Caught (60 days)','#ff4444'],['7.8%','Forecast Error Rate','#ffaa00'],['₹38','Avg Bill Estimate Error','#00d4ff']].map(([v,l,c])=>(
-            <div key={l} style={{textAlign:'center',background:'rgba(0,0,0,0.2)',borderRadius:6,padding:'8px 12px'}}>
-              <div style={{fontFamily:'Orbitron,monospace',fontSize:18,fontWeight:700,color:c}}>{v}</div>
-              <div style={{fontSize:8,color:'rgba(224,244,255,0.4)',marginTop:2,lineHeight:1.3}}>{l}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
-        <Stat label="Avg Daily Usage" value="56.4" unit="kWh per household"/>
-        <Stat label="Anomalies Flagged" value="1,080" unit="5% of readings" color="#ff4444"/>
-        <Stat label="Peak Demand Hour" value="19:00" unit="7–10pm danger zone" color="#ffaa00"/>
-        <Stat label="AI Accuracy" value="94.2%" unit="Across all 5 models" color="#00ff88"/>
-      </div>
-
-      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 1fr',gap:12,marginBottom:12}}>
-        <Panel style={{padding:14}}>
-          <SectionTitle>24-Hour Demand Forecast</SectionTitle>
-          <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI predicts electricity demand for tomorrow — solid line = actual, dashed = AI forecast</div>
-          <div style={{height:150}}>
-            <Line data={{labels:hours,datasets:[
-              {label:'Actual',data:actual,borderColor:'#00d4ff',borderWidth:2,fill:false,pointRadius:0,tension:0.4},
-              {label:'AI Forecast',data:forecast,borderColor:'#00ffcc',borderWidth:1.5,fill:false,pointRadius:0,tension:0.4,borderDash:[4,3]},
-              {label:'Upper',data:upper,borderColor:'transparent',fill:'+1',backgroundColor:'rgba(0,255,204,0.08)',pointRadius:0},
-              {label:'Lower',data:lower,borderColor:'transparent',fill:false,pointRadius:0},
-            ]}} options={{...CHART_DEFAULTS,plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}}}}/>
-          </div>
-        </Panel>
-
-        <Panel style={{padding:14}}>
-          <SectionTitle>Anomaly Detection</SectionTitle>
-          <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>Red bars = unusual consumption flagged by AI. Could be equipment fault, theft, or surge.</div>
-          <div style={{height:150}}>
-            <Bar data={{labels:hours,datasets:[{
-              data:actual.map((v,i)=>parseFloat((v+sr(42,i)*3).toFixed(1))),
-              backgroundColor:actual.map((v,i)=>(v+sr(42,i)*3)>14?'#ff444488':'rgba(0,212,255,0.3)'),
-              borderColor:actual.map((v,i)=>(v+sr(42,i)*3)>14?'#ff4444':'#00d4ff'),borderWidth:1,
-            }]}} options={CHART_DEFAULTS}/>
-          </div>
-        </Panel>
-
-        <Panel style={{padding:14}}>
-          <SectionTitle>Household Behaviour Groups</SectionTitle>
-          <div style={{fontSize:9,color:'rgba(224,244,255,0.4)',marginBottom:8}}>AI clusters households by usage patterns. Each bubble = one household. Bigger = higher usage.</div>
-          <div style={{height:170}}>
-            <Bubble data={{datasets:bubbleDS}} options={{...CHART_DEFAULTS,
-              plugins:{legend:{labels:{color:'#8899aa',font:{size:8},boxWidth:8,padding:4}}},
-              scales:{x:{...CHART_DEFAULTS.scales.x,title:{display:true,text:'Avg kWh/hour',color:'#445566',font:{size:9}}},y:{...CHART_DEFAULTS.scales.y,title:{display:true,text:'Efficiency Score',color:'#445566',font:{size:9}}}}
-            }}/>
-          </div>
-        </Panel>
-
-        <Panel style={{padding:14}}>
-          <SectionTitle>AI Models Running Live</SectionTitle>
-          {[
-            ['🔮','Demand Forecasting',   'Predicts next 24hrs of usage',              91.4,'#00ff88'],
-            ['🚨','Anomaly Detection',    'Spots faults & unusual spikes',              96.8,'#00ff88'],
-            ['👥','Usage Profiling',      'Groups households by behaviour',             89.2,'#ffaa00'],
-            ['⚡','Peak Load Prediction', 'Warns before grid overload',                 97.1,'#00ff88'],
-            ['💸','Bill Estimation',      'Predicts bill & best tariff plan',           94.5,'#00ff88'],
-          ].map(([icon,name,desc,acc,c])=>(
-            <div key={name} style={{marginBottom:6,background:'rgba(0,212,255,0.04)',border:'1px solid rgba(0,212,255,0.1)',borderRadius:6,padding:'7px 10px'}}>
-              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-                <div style={{flex:1}}>
-                  <div style={{fontSize:10,fontWeight:600,color:'#e0f4ff',marginBottom:1}}>{icon} {name}</div>
-                  <div style={{fontSize:9,color:'rgba(224,244,255,0.45)'}}>{desc}</div>
-                </div>
-                <div style={{fontFamily:'Orbitron,monospace',fontSize:14,fontWeight:700,color:c,marginLeft:8}}>{acc}%</div>
-              </div>
-              <div style={{height:3,background:'rgba(255,255,255,0.06)',borderRadius:2,marginTop:5}}>
-                <div style={{height:'100%',width:`${acc}%`,background:c,borderRadius:2}}/>
-              </div>
-            </div>
-          ))}
-        </Panel>
-      </div>
-
-      <Panel style={{padding:14,minHeight:200}}>
-        <Suspense fallback={<Skeleton h={140}/>}>
-          <AIInsightFeed/>
-        </Suspense>
-      </Panel>
-    </div>
-  )
-}
-
-// ─── PAGE 4: Heatmap ──────────────────────────────────────────────────────────
-function PageHeatmap() {
-  const { isMobile } = useViewport()
-  const [hhType, setHhType] = useState('Residential')
-  const [hasSolar, setHasSolar] = useState(false)
-  return (
-    <div style={{padding:16}}>
-      <SectionTitle>Heatmap Explorer — 3D Terrain</SectionTitle>
-      <div style={{display:'flex',gap:8,marginBottom:12,flexWrap:'wrap',alignItems:'center'}}>
-        {['Residential','Commercial','Industrial'].map(t=>(
-          <button key={t} onClick={()=>setHhType(t)} style={{background:hhType===t?'rgba(0,212,255,0.15)':'rgba(0,212,255,0.05)',border:`1px solid ${hhType===t?'#00d4ff':'rgba(0,212,255,0.15)'}`,color:hhType===t?'#00d4ff':'rgba(224,244,255,0.5)',fontSize:10,padding:'5px 12px',borderRadius:4,cursor:'pointer',transition:'all 0.2s'}}>{t}</button>
-        ))}
-        <label style={{fontSize:10,color:'rgba(224,244,255,0.6)',display:'flex',alignItems:'center',gap:6}}>
-          <input type="checkbox" checked={hasSolar} onChange={e=>setHasSolar(e.target.checked)} style={{accentColor:'#00ff88'}}/>
-          Solar panels
-        </label>
-      </div>
-      <Panel style={{padding:14}}>
-        <Suspense fallback={<Skeleton h={360}/>}>
-          <HeatmapTerrain hhType={hhType} hasSolar={hasSolar}/>
-        </Suspense>
-      </Panel>
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'repeat(3,1fr)',gap:10,marginTop:12}}>
-        <Stat label="Hottest Hour" value="19:00" unit="Fri avg 5.2 kWh" color="#ff4444"/>
-        <Stat label="Coolest Hour" value="03:00" unit="Mon avg 0.3 kWh" color="#00d4ff"/>
-        <Stat label="Weekend vs Weekday" value="-40%" unit="Commercial reduction" color="#ffaa00"/>
-      </div>
-    </div>
-  )
-}
-
-// ─── PAGE 5: Comparison ───────────────────────────────────────────────────────
-function PageComparison() {
-  const { isMobile, isTablet } = useViewport()
-  const setPage = useGridStore(s => s.setPage)
-  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
-  const avg = HH.reduce((a,h)=>a+h.avgKwh,0)/HH.length
-  const highestConsumer = HH.reduce((best, hh) => (hh.avgKwh > best.avgKwh ? hh : best), HH[0])
-  const mostEfficient = HH.reduce((best, hh) => (hh.effScore > best.effScore ? hh : best), HH[0])
-  const solarCount = HH.filter((hh) => hh.solar).length
-  return (
-    <div style={{padding:16}}>
-      <SectionTitle>Household Comparison</SectionTitle>
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
-        <Stat label="Highest Consumer" value={highestConsumer.id} unit={`${highestConsumer.avgKwh.toFixed(1)} kWh avg`} color="#ff4444"/>
-        <Stat label="Most Efficient" value={mostEfficient.id} unit={`Score: ${mostEfficient.effScore}`} color="#00ff88"/>
-        <Stat label="Solar Households" value={String(solarCount)} unit="15-20% savings" color="#00ffcc"/>
-        <Stat label="Network Avg" value={`${avg.toFixed(1)} kWh`} unit="Per hour peak"/>
-      </div>
-      <Panel style={{padding:14,marginBottom:12}}>
-        <div style={{height:220}}>
-          <Bar data={{labels:HH.map(h=>h.id),datasets:[
-            {label:'Avg kWh',data:HH.map(h=>h.avgKwh),backgroundColor:HH.map(h=>h.type==='Industrial'?'rgba(255,170,0,0.5)':h.type==='Commercial'?'rgba(0,255,204,0.5)':'rgba(0,212,255,0.5)'),borderColor:HH.map(h=>h.type==='Industrial'?'#ffaa00':h.type==='Commercial'?'#00ffcc':'#00d4ff'),borderWidth:1.5},
-            {label:'Avg',data:Array(HH.length).fill(avg),type:'line',borderColor:'#ff444499',borderWidth:1,borderDash:[4,3],pointRadius:0,fill:false},
-          ]}} options={{...CHART_DEFAULTS,scales:{x:{...CHART_DEFAULTS.scales.x,ticks:{...CHART_DEFAULTS.scales.x.ticks,autoSkip:false,maxRotation:45}},y:CHART_DEFAULTS.scales.y},plugins:{legend:{labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:8}}}}}/>
-        </div>
-      </Panel>
-      <Panel>
-        <div style={{overflowX:'auto'}}>
-        <table style={{width:'100%',borderCollapse:'collapse',fontSize:11,minWidth:820}}>
-          <thead>
-            <tr>{['ID','Name','Type','Zone','Avg kWh','Eff Score','Tariff','Solar','Segment'].map(h=>(
-              <th key={h} style={{fontSize:9,letterSpacing:1,textTransform:'uppercase',color:'rgba(224,244,255,0.35)',padding:'8px 10px',textAlign:'left',borderBottom:'1px solid rgba(0,212,255,0.1)',fontWeight:500}}>{h}</th>
-            ))}</tr>
-          </thead>
-          <tbody>
-            {HH.map((hh,i)=>{
-              const ec=hh.effScore>=71?'#00ff88':hh.effScore>=40?'#ffaa00':'#ff4444'
-              const tc=hh.type==='Industrial'?'#ffaa00':hh.type==='Commercial'?'#00ffcc':'#00d4ff'
-              return (
-                <tr key={hh.id} onClick={()=>{setSelectedHousehold(i);setPage('detail')}} style={{cursor:'pointer'}} onMouseEnter={e=>e.currentTarget.style.background='rgba(0,212,255,0.04)'} onMouseLeave={e=>e.currentTarget.style.background='transparent'}>
-                  <td style={{padding:'8px 10px',fontFamily:'Orbitron,monospace',fontSize:10,color:'#00d4ff',borderBottom:'1px solid rgba(0,212,255,0.04)'}}>{hh.id}</td>
-                  <td style={{padding:'8px 10px',borderBottom:'1px solid rgba(0,212,255,0.04)',color:'rgba(224,244,255,0.85)'}}>{hh.name}</td>
-                  <td style={{padding:'8px 10px',borderBottom:'1px solid rgba(0,212,255,0.04)'}}><span style={{fontSize:8,padding:'2px 6px',borderRadius:3,background:`${tc}22`,color:tc,border:`1px solid ${tc}44`}}>{hh.type[0]}</span></td>
-                  <td style={{padding:'8px 10px',borderBottom:'1px solid rgba(0,212,255,0.04)',color:'rgba(224,244,255,0.6)'}}>{hh.zone}</td>
-                  <td style={{padding:'8px 10px',fontFamily:'Orbitron,monospace',fontSize:10,color:'#00d4ff',borderBottom:'1px solid rgba(0,212,255,0.04)'}}>{hh.avgKwh}</td>
-                  <td style={{padding:'8px 10px',fontFamily:'Orbitron,monospace',fontSize:10,color:ec,borderBottom:'1px solid rgba(0,212,255,0.04)'}}>{hh.effScore}</td>
-                  <td style={{padding:'8px 10px',fontSize:10,color:'rgba(224,244,255,0.5)',borderBottom:'1px solid rgba(0,212,255,0.04)'}}>{hh.tariff}</td>
-                  <td style={{padding:'8px 10px',borderBottom:'1px solid rgba(0,212,255,0.04)',color:hh.solar?'#00ff88':'rgba(224,244,255,0.3)'}}>{hh.solar?'✓':'—'}</td>
-                  <td style={{padding:'8px 10px',borderBottom:'1px solid rgba(0,212,255,0.04)'}}><span style={{fontSize:8,padding:'2px 6px',borderRadius:3,background:'rgba(0,212,255,0.12)',color:'#00d4ff',border:'1px solid rgba(0,212,255,0.3)'}}>{hh.segment.split(' ')[0]}</span></td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        </div>
-      </Panel>
-    </div>
-  )
-}
-
-// ─── PAGE 6: Detail ───────────────────────────────────────────────────────────
-function PageDetail() {
-  const { isMobile, isTablet } = useViewport()
-  const selectedHousehold = useGridStore(s => s.selectedHousehold)
-  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
-  const liveReadings = useGridStore(s => s.liveReadings)
-  const { generating, progress, step, generate } = usePDFReport()
-  const idx = selectedHousehold ?? 0
-  const hh = HH[idx]
-  const ec = hh.effScore>=71?'#00ff88':hh.effScore>=40?'#ffaa00':'#ff4444'
-  const hourData = Array.from({length:24},(_,h)=>getHourly(idx,h))
-  const tariffRate = TARIFF_RATES[hh.tariff] || TARIFF_RATES.Standard
-  const billEst = Math.round(hh.avgKwh * 24 * 30 * tariffRate)
-  const peakProb = Math.round(30+sr(idx,99)*60)
-
-  // Overlay latest live reading for current hour
-  const live = liveReadings[idx+1]
-  const liveKwh = live?.length ? live[live.length-1].kwh : null
-
-  return (
-    <div style={{padding:16}}>
-      <PDFProgressOverlay generating={generating} progress={progress} step={step}/>
-      <SectionTitle>Household Detail — Model Outputs</SectionTitle>
-      <div style={{display:'flex',gap:12,marginBottom:12,flexWrap:'wrap',alignItems:'center',justifyContent:'space-between'}}>
-        <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'center'}}>
-          <select value={idx} onChange={e=>setSelectedHousehold(parseInt(e.target.value))} style={{background:'rgba(0,212,255,0.08)',border:'1px solid rgba(0,212,255,0.2)',color:'#e0f4ff',fontSize:10,padding:'6px 12px',borderRadius:4,minWidth:isMobile?'100%':200}}>
-            {HH.map((h,i)=><option key={i} value={i}>{h.id} — {h.name}</option>)}
-          </select>
-          <span style={{fontSize:10,color:'rgba(224,244,255,0.5)'}}>{hh.type} · {hh.zone} · {hh.tariff}</span>
-          {hh.solar&&<span style={{fontSize:9,padding:'2px 7px',background:'rgba(0,255,136,0.12)',color:'#00ff88',border:'1px solid rgba(0,255,136,0.3)',borderRadius:3}}>☀ SOLAR</span>}
-          {liveKwh&&<span style={{fontSize:9,padding:'2px 7px',background:'rgba(255,68,68,0.12)',color:'#ff4444',border:'1px solid rgba(255,68,68,0.3)',borderRadius:3,fontFamily:'Orbitron,monospace'}}>LIVE: {liveKwh.toFixed(2)} kWh</span>}
-        </div>
-        <button onClick={()=>generate(idx)} style={{background:'rgba(0,212,255,0.12)',border:'1px solid rgba(0,212,255,0.4)',color:'#00d4ff',fontSize:10,fontWeight:600,padding:'7px 16px',borderRadius:5,cursor:'pointer',display:'flex',alignItems:'center',gap:6}}>
-          📄 Download Report
-        </button>
-      </div>
-
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:12}}>
-        <Stat label="Avg kWh/day" value={Math.round(hh.avgKwh*24)} unit={hh.type}/>
-        <Stat label="Efficiency" value={hh.effScore} unit="/100" color={ec}/>
-        <Stat label="Monthly Bill" value={`₹${billEst.toLocaleString()}`} unit={`${hh.tariff} tariff`} color="#00ffcc"/>
-        <Stat label="Carbon/day" value={Math.round(hh.avgKwh*24*0.82)} unit="kg CO₂" color="#00ff88"/>
-      </div>
-
-      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 1fr',gap:12}}>
-        <Panel style={{padding:14}}>
-          <SectionTitle>Hourly Consumption Today</SectionTitle>
-          <div style={{height:160}}>
-            <Line data={{labels:Array.from({length:24},(_,i)=>`${i}h`),datasets:[{data:hourData,borderColor:'#00d4ff',backgroundColor:'rgba(0,212,255,0.08)',fill:true,tension:0.4,pointRadius:2,borderWidth:2,pointBackgroundColor:hourData.map(v=>v>4?'#ff4444':'#00d4ff')}]}} options={CHART_DEFAULTS}/>
-          </div>
-        </Panel>
-
-        <Panel style={{padding:14}}>
-          <SectionTitle>Appliance Breakdown</SectionTitle>
-          <div style={{height:160}}>
-            <Doughnut data={(() => {
-              const apps=hh.type==='Residential'?[['AC',35],['Heating',20],['Lighting',15],['Appliances',18],['Misc',12]]:hh.type==='Commercial'?[['HVAC',42],['Lighting',28],['Equipment',20],['Misc',10]]:[['Machinery',58],['HVAC',18],['Lighting',12],['Office',7],['Misc',5]]
-              return {labels:apps.map(a=>a[0]),datasets:[{data:apps.map(a=>a[1]),backgroundColor:['#00d4ff44','#00ffcc44','#ffaa0044','#00ff8844','#ff444444'],borderColor:['#00d4ff','#00ffcc','#ffaa00','#00ff88','#ff4444'],borderWidth:1.5}]}
-            })()} options={{...CHART_DEFAULTS,plugins:{legend:{position:'right',labels:{color:'#8899aa',font:{size:9},boxWidth:8,padding:6}}}}}/>
-          </div>
-        </Panel>
-
-        <Panel style={{padding:14}}>
-          <SectionTitle>ML Model Predictions</SectionTitle>
-          {[
-            ['DEMAND FORECAST (LSTM)',`Peak: 18:00–20:00 tonight · +${(sr(idx,1)*1.5+0.2).toFixed(1)} kWh vs yesterday`],
-            ['PEAK CLASSIFIER (XGBOOST)',`Peak probability: ${peakProb}% · ${peakProb>70?'⚠ HIGH RISK':peakProb>50?'⚡ ELEVATED':'✓ LOW RISK'}`],
-            ['BILL ESTIMATOR',`Month estimate: ₹${billEst.toLocaleString()} · ${hh.solar?'Green tariff optimal':hh.avgKwh<4?'Switch to Green tariff':'Current plan optimal'}`],
-            ['CUSTOMER SEGMENT',`${hh.segment} · Confidence: 87% · ${hh.zone} Zone`],
-          ].map(([name,detail])=>(
-            <div key={name} style={{marginBottom:8,background:'rgba(0,212,255,0.04)',border:'1px solid rgba(0,212,255,0.1)',borderRadius:6,padding:'9px 11px'}}>
-              <div style={{fontFamily:'Orbitron,monospace',fontSize:8,fontWeight:700,letterSpacing:1,color:'#00ffcc',marginBottom:3}}>{name}</div>
-              <div style={{fontSize:10,color:'rgba(224,244,255,0.7)'}}>{detail}</div>
-            </div>
-          ))}
-        </Panel>
-
-        <Panel style={{padding:14}}>
-          <SectionTitle>Billing History (6M)</SectionTitle>
-          <div style={{height:160}}>
-            <Bar data={{labels:['Oct','Nov','Dec','Jan','Feb','Mar'],datasets:[{data:[0,1,2,3,4,5].map(i=>Math.round(billEst*(0.8+sr(idx,i)*0.4))),backgroundColor:'rgba(0,255,204,0.25)',borderColor:'#00ffcc',borderWidth:1.5}]}} options={{...CHART_DEFAULTS,scales:{x:CHART_DEFAULTS.scales.x,y:{...CHART_DEFAULTS.scales.y,ticks:{...CHART_DEFAULTS.scales.y.ticks,callback:v=>'₹'+v.toLocaleString()}}}}}/>
-          </div>
-        </Panel>
-      </div>
-    </div>
-  )
-}
-
-// ─── PAGE 7: Efficiency ───────────────────────────────────────────────────────
-function PageEfficiency() {
-  const { isMobile, isTablet } = useViewport()
-  const setPage = useGridStore(s => s.setPage)
-  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
-  // Sparkline data per household (7-day scores)
-  const getSparkline = (idx) => Array.from({length:7},(_,d)=>HH[idx].effScore+Math.round((sr(idx,d)-0.5)*8))
-  const greenCount = HH.filter((hh) => hh.effScore >= 71).length
-  const amberCount = HH.filter((hh) => hh.effScore >= 40 && hh.effScore <= 70).length
-  const criticalCount = HH.filter((hh) => hh.effScore < 40).length
-  const networkAvg = (HH.reduce((sum, hh) => sum + hh.effScore, 0) / HH.length).toFixed(1)
-  const mostImproved = HH.reduce((best,hh,i)=>{
-    const spark=getSparkline(i)
-    const improvement=spark[6]-spark[0]
-    return improvement>best.improvement?{...hh,improvement,idx:i}:best
-  },{improvement:-Infinity})
-
-  return (
-    <div style={{padding:16}}>
-      <SectionTitle>Efficiency Scorecard — All Households</SectionTitle>
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':isTablet?'repeat(2,1fr)':'repeat(4,1fr)',gap:8,marginBottom:14}}>
-        <Stat label="Green (71–100)" value={String(greenCount)} unit="Households" color="#00ff88"/>
-        <Stat label="Amber (40–70)" value={String(amberCount)} unit="Households" color="#ffaa00"/>
-        <Stat label="Critical (0–39)" value={String(criticalCount)} unit="Households" color="#ff4444"/>
-        <Stat label="Network Avg" value={networkAvg} unit="Efficiency score"/>
-      </div>
-
-      <div style={{display:'grid',gridTemplateColumns:isMobile?'repeat(2,minmax(0,1fr))':isTablet?'repeat(3,minmax(0,1fr))':'repeat(5,minmax(0,1fr))',gap:10}}>
-        {HH.map((hh,i)=>{
-          const color=hh.effScore>=71?'#00ff88':hh.effScore>=40?'#ffaa00':'#ff4444'
-          const r=44,circ=2*Math.PI*r,offset=circ*(1-hh.effScore/100)
-          const spark=getSparkline(i)
-          const sparkMax=Math.max(...spark),sparkMin=Math.min(...spark)
-          const isMostImproved=mostImproved.idx===i
-          return (
-            <Panel key={hh.id} style={{padding:'12px 8px',display:'flex',flexDirection:'column',alignItems:'center',gap:4,cursor:'pointer',transition:'all 0.3s',position:'relative'}}
-              onClick={()=>{setSelectedHousehold(i);setPage('detail')}}
-              onMouseEnter={e=>e.currentTarget.style.borderColor=color}
-              onMouseLeave={e=>e.currentTarget.style.borderColor='rgba(0,212,255,0.2)'}
-            >
-              {isMostImproved&&(
-                <div style={{position:'absolute',top:-8,left:'50%',transform:'translateX(-50%)',fontSize:9,fontWeight:700,padding:'2px 8px',borderRadius:10,background:'rgba(0,255,136,0.15)',color:'#00ff88',border:'1px solid rgba(0,255,136,0.4)',whiteSpace:'nowrap',letterSpacing:0.5}}>🏆 TOP IMPROVED</div>
-              )}
-              {/* Arc gauge */}
-              <svg viewBox="0 0 100 64" style={{width:90,overflow:'visible'}}>
-                <path d="M 10 60 A 44 44 0 1 1 90 60" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={10} strokeLinecap="round"/>
-                <path d="M 10 60 A 44 44 0 1 1 90 60" fill="none" stroke={color} strokeWidth={10} strokeLinecap="round"
-                  strokeDasharray={circ} strokeDashoffset={offset}
-                  style={{filter:`drop-shadow(0 0 5px ${color}88)`,transition:'stroke-dashoffset 0.8s ease'}}/>
-                <text x="50" y="46" textAnchor="middle" fontFamily="Orbitron,monospace" fontSize="14" fontWeight="700" fill={color}>{hh.effScore}</text>
-              </svg>
-
-              {/* Sparkline 7-day */}
-              <svg viewBox={`0 0 60 20`} style={{width:60,height:20}}>
-                {spark.map((v,si)=>{
-                  if(si===0)return null
-                  const x1=(si-1)/6*58+1,y1=18-(spark[si-1]-sparkMin)/(sparkMax-sparkMin+1)*16
-                  const x2=si/6*58+1,y2=18-(v-sparkMin)/(sparkMax-sparkMin+1)*16
-                  return <line key={si} x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={1.2} opacity={0.7}/>
-                })}
-              </svg>
-
-              <div style={{fontSize:9,color:'rgba(224,244,255,0.5)',textAlign:'center'}}>{hh.id}</div>
-              <div style={{fontSize:8,color:'rgba(224,244,255,0.3)',textAlign:'center'}}>{hh.name.split(' ').slice(0,2).join(' ')}</div>
-              <span style={{fontSize:8,padding:'1px 5px',borderRadius:3,background:`${color}22`,color,border:`1px solid ${color}44`}}>{hh.type[0]}</span>
-            </Panel>
-          )
-        })}
-      </div>
-
-      {/* Fleet benchmark line label */}
-      <div style={{marginTop:10,padding:'8px 14px',background:'rgba(0,212,255,0.05)',border:'1px solid rgba(0,212,255,0.1)',borderRadius:6,fontSize:10,color:'rgba(224,244,255,0.6)',display:'flex',alignItems:'center',gap:8}}>
-        <div style={{width:20,height:2,background:'#00d4ff',borderRadius:1}}/>
-        Fleet benchmark: {networkAvg} average · Click any gauge to open household detail
-      </div>
-    </div>
-  )
-}
-
-// ─── PAGE 8: Grid Stress ──────────────────────────────────────────────────────
-function PageStress() {
-  const { isTablet } = useViewport()
-  const kpis = useGridStore(s => s.kpis)
-  const alerts = useGridStore(s => s.alerts)
-  const gridPulse = useGridStore(s => s.gridPulse)
-  const acknowledgeAlert = useGridStore(s => s.acknowledgeAlert)
-  const resolveAlert = useGridStore(s => s.resolveAlert)
-  const reopenAlert = useGridStore(s => s.reopenAlert)
-  const safeKpis = normalizeKpis(kpis)
-  const safeGridPulse = normalizeGridPulse(gridPulse)
-  const stress = safeGridPulse ? Math.round(safeGridPulse.grid_stress_pct) : Math.round(safeKpis.grid_stress)
-  const [simStress, setSimStress] = useState(stress)
-  const displayStress = simStress
-  const [alertFilter, setAlertFilter] = useState('open')
-  const color = displayStress>=90?'#ff4444':displayStress>=75?'#ff8800':displayStress>=50?'#ffaa00':'#00ff88'
-  const statusText = displayStress>=90?'CRITICAL — Reduce load immediately':displayStress>=75?'HIGH STRESS — Monitor closely':displayStress>=50?'ELEVATED — Normal operations':'NOMINAL — Grid stable'
-  const safeAlerts = (Array.isArray(alerts) ? alerts : []).filter((a) => a && typeof a === 'object')
-  const visibleAlerts = safeAlerts.filter((a) => {
-    const status = a.status || 'open'
-    return alertFilter === 'all' ? true : status === alertFilter
-  })
-
-  const stressData=[22,18,15,14,18,32,45,58,65,70,74,72,68,65,70,72,75,80,85,82,78,68,55,40]
-  const gaugeStart = -135
-  const gaugeRange = 270
-
-  return (
-    <div style={{padding:16}}>
-      <SectionTitle>Grid Stress Monitor</SectionTitle>
-      <div style={{display:'grid',gridTemplateColumns:isTablet?'1fr':'1fr 300px',gap:12}}>
-        <div>
-          <Panel style={{padding:20,textAlign:'center',marginBottom:12}}>
-            <div style={{fontSize:9,letterSpacing:2,color:'rgba(224,244,255,0.4)',marginBottom:8}}>CURRENT GRID STRESS LEVEL</div>
-            <div style={{display:'flex',justifyContent:'center'}}>
-              <svg viewBox="0 0 320 220" style={{maxWidth:320,width:'100%',height:200,overflow:'visible'}}>
-                <path d={describeArc(160, 165, 105, gaugeStart, gaugeStart + gaugeRange)} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="20" strokeLinecap="round" />
-                {[
-                  [0, 50, '#00ff88'],
-                  [50, 75, '#ffaa00'],
-                  [75, 90, '#ff8800'],
-                  [90, 100, '#ff4444'],
-                ].map(([start, end, segmentColor]) => {
-                  if (start >= displayStress) return null
-                  const segmentEnd = Math.min(end, displayStress)
-                  return (
-                    <path
-                      key={`${start}-${end}`}
-                      d={describeArc(160, 165, 105, gaugeStart + (start / 100) * gaugeRange, gaugeStart + (segmentEnd / 100) * gaugeRange)}
-                      fill="none"
-                      stroke={segmentColor}
-                      strokeWidth="20"
-                      strokeLinecap="round"
-                    />
-                  )
-                })}
-                {Array.from({ length: 11 }, (_, i) => {
-                  const angle = gaugeStart + (i / 10) * gaugeRange
-                  const inner = polarToCartesian(160, 165, 88, angle)
-                  const outer = polarToCartesian(160, 165, 122, angle)
-                  const labelPoint = polarToCartesian(160, 165, 138, angle)
-                  return (
-                    <g key={i}>
-                      <line x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke="rgba(224,244,255,0.16)" strokeWidth="1.5" />
-                      <text x={labelPoint.x} y={labelPoint.y + 4} textAnchor="middle" fontSize="9" fill="rgba(224,244,255,0.36)">
-                        {i * 10}%
-                      </text>
-                    </g>
-                  )
-                })}
-              </svg>
-            </div>
-            <div style={{fontFamily:'Orbitron,monospace',fontSize:40,fontWeight:900,marginTop:-10,color:color,textShadow:`0 0 20px ${color}66`,transition:'color 0.6s'}}>{displayStress}%</div>
-            <div style={{fontSize:11,letterSpacing:1,marginTop:4,color,transition:'color 0.6s'}}>{statusText}</div>
-            <input type="range" min={0} max={100} value={simStress} onChange={e=>setSimStress(parseInt(e.target.value))} style={{width:'70%',marginTop:16,accentColor:'#00d4ff'}}/>
-            <div style={{fontSize:9,color:'rgba(224,244,255,0.3)',marginTop:4}}>Simulate grid load →</div>
-            {safeGridPulse && <div style={{marginTop:8,fontSize:10,color:'rgba(224,244,255,0.5)'}}>Live: {safeGridPulse.active_anomalies} active anomalies · Peak: HH-{String(safeGridPulse.peak_household_id).padStart(2,'0')}</div>}
-          </Panel>
-          <Panel style={{padding:14}}>
-            <SectionTitle>24H Stress Trend</SectionTitle>
-            <div style={{height:100,display:'grid',gridTemplateColumns:'repeat(24,minmax(0,1fr))',gap:4,alignItems:'end'}}>
-              {stressData.map((value, index) => {
-                const barColor = value >= 90 ? '#ff4444' : value >= 75 ? '#ff8800' : value >= 50 ? '#ffaa00' : '#00ff88'
-                return (
-                  <div key={`${index}-${value}`} style={{display:'flex',flexDirection:'column',justifyContent:'flex-end',alignItems:'center',height:'100%'}}>
-                    <div title={`${index}:00 - ${value}%`} style={{width:'100%',height:`${Math.max(8, value)}%`,borderRadius:'4px 4px 0 0',background:`linear-gradient(180deg,${barColor},${barColor}88)`,boxShadow:`0 0 12px ${barColor}22`,transition:'height 0.3s ease'}} />
-                    <div style={{fontSize:8,color:index % 6 === 0 ? 'rgba(224,244,255,0.45)' : 'transparent',marginTop:4}}>{index}h</div>
-                  </div>
-                )
-              })}
-            </div>
-          </Panel>
-        </div>
-
-        <Panel style={{display:'flex',flexDirection:'column',overflow:'hidden'}}>
-          <div style={{padding:'12px 14px',borderBottom:'1px solid rgba(0,212,255,0.15)'}}>
-            <div style={{fontFamily:'Orbitron,monospace',fontSize:9,letterSpacing:1.5,color:'#00ffcc',marginBottom:8}}>⚡ LIVE ALERT FEED</div>
-            <div style={{display:'flex',gap:6}}>
-              {[
-                ['open', 'Open'],
-                ['acknowledged', 'Ack'],
-                ['resolved', 'Resolved'],
-                ['all', 'All'],
-              ].map(([key, label]) => (
-                <button
-                  key={key}
-                  onClick={() => setAlertFilter(key)}
-                  style={{
-                    fontSize: 8,
-                    padding: '2px 7px',
-                    borderRadius: 3,
-                    cursor: 'pointer',
-                    background: alertFilter === key ? 'rgba(0,212,255,0.16)' : 'transparent',
-                    border: `1px solid ${alertFilter === key ? '#00d4ff' : 'rgba(0,212,255,0.2)'}`,
-                    color: alertFilter === key ? '#00d4ff' : 'rgba(224,244,255,0.5)',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div style={{overflowY:'auto',flex:1}}>
-            {visibleAlerts.map(a=>{
-              const severity = a.severity || 'info'
-              const status = a.status || 'open'
-              const c=severity==='critical'?'#ff4444':severity==='warning'?'#ffaa00':'#00d4ff'
-              const statusColor = status === 'resolved' ? '#00ff88' : status === 'acknowledged' ? '#00d4ff' : '#ff8800'
-              return (
-                <div key={a.id || `${a.hh || 'HH'}-${a.time || 'now'}`} style={{display:'flex',gap:10,padding:'10px 12px',borderBottom:'1px solid rgba(0,212,255,0.05)',opacity:status==='resolved'?0.7:1}}>
-                  <div style={{width:6,height:6,borderRadius:'50%',background:c,boxShadow:`0 0 4px ${c}`,marginTop:3,flexShrink:0}}/>
-                  <div style={{flex:1}}>
-                    <div style={{display:'flex',justifyContent:'space-between',marginBottom:2}}>
-                      <span style={{fontSize:9,fontWeight:600,color:c,display:'flex',alignItems:'center',gap:6}}>
-                        {a.type || 'ALERT'} · {a.hh || 'UNKNOWN'}
-                        <span style={{fontSize:8,padding:'1px 6px',borderRadius:3,background:`${statusColor}22`,border:`1px solid ${statusColor}55`,color:statusColor,textTransform:'uppercase'}}>{status}</span>
-                      </span>
-                      <span style={{fontSize:9,color:'rgba(224,244,255,0.3)'}}>{a.time || '--:--'}</span>
-                    </div>
-                    <div style={{fontSize:10,color:'rgba(224,244,255,0.7)'}}>{a.message || 'No message'}</div>
-                    <div style={{display:'flex',gap:6,marginTop:6}}>
-                      {status === 'open' && (
-                        <>
-                          <button onClick={() => a.id && acknowledgeAlert(a.id, 'operator')} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(0,212,255,0.14)',border:'1px solid rgba(0,212,255,0.35)',color:'#00d4ff',opacity:a.id?1:0.5}}>Acknowledge</button>
-                          <button onClick={() => a.id && resolveAlert(a.id, 'operator')} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(0,255,136,0.14)',border:'1px solid rgba(0,255,136,0.35)',color:'#00ff88',opacity:a.id?1:0.5}}>Resolve</button>
-                        </>
-                      )}
-                      {status === 'acknowledged' && (
-                        <button onClick={() => a.id && resolveAlert(a.id, 'operator')} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(0,255,136,0.14)',border:'1px solid rgba(0,255,136,0.35)',color:'#00ff88',opacity:a.id?1:0.5}}>Resolve</button>
-                      )}
-                      {status === 'resolved' && (
-                        <button onClick={() => a.id && reopenAlert(a.id)} disabled={!a.id} style={{fontSize:8,padding:'2px 7px',borderRadius:3,cursor:a.id?'pointer':'not-allowed',background:'rgba(255,170,0,0.12)',border:'1px solid rgba(255,170,0,0.35)',color:'#ffaa00',opacity:a.id?1:0.5}}>Reopen</button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </Panel>
-      </div>
-    </div>
-  )
-}
-
-// ─── Navigation ───────────────────────────────────────────────────────────────
-const NAV_ITEMS = [
-  {page:'hero',label:'HERO',key:'1', path:PAGE_ROUTE_MAP.hero},
-  {page:'city',label:'CITY',key:'2', path:PAGE_ROUTE_MAP.city},
-  {page:'analytics',label:'ANALYTICS',key:'3', path:PAGE_ROUTE_MAP.analytics},
-  {page:'heatmap',label:'HEATMAP',key:'4', path:PAGE_ROUTE_MAP.heatmap},
-  {page:'comparison',label:'COMPARE',key:'5', path:PAGE_ROUTE_MAP.comparison},
-  {page:'detail',label:'HOUSEHOLD',key:'6', path:PAGE_ROUTE_MAP.detail},
-  {page:'efficiency',label:'EFFICIENCY',key:'7', path:PAGE_ROUTE_MAP.efficiency},
-  {page:'stress',label:'GRID STRESS',key:'8', path:PAGE_ROUTE_MAP.stress},
-  {page:'globe',label:'🌍 GLOBE',key:'9', path:PAGE_ROUTE_MAP.globe},
-  {page:'leaderboard',label:'🏆 RANK',key:'0', path:PAGE_ROUTE_MAP.leaderboard},
-  {page:'challenges',label:'🎯 QUESTS',key:'-', path:PAGE_ROUTE_MAP.challenges},
-]
-
-const PAGE_MAP = {
-  hero:PageHero, city:PageCity, analytics:PageAnalytics, heatmap:PageHeatmap,
-  comparison:PageComparison, detail:PageDetail, efficiency:PageEfficiency,
-  stress:PageStress, profile:PageProfile,
-  globe:PageGlobe, leaderboard:PageLeaderboard, challenges:PageChallenges,
-}
-
-function Layout({ children }) {
-  const kpis = useGridStore(s => s.kpis)
-  const alerts = useGridStore(s => s.alerts)
-  const setKpis = useGridStore(s => s.setKpis)
-  const sanitizeAlerts = useGridStore(s => s.sanitizeAlerts)
-  const wsConnected = useGridStore(s => s.wsConnected)
-  const theme = useGridStore(s => s.theme)
-  const toggleTheme = useGridStore(s => s.toggleTheme)
-  const pageTransition = useGridStore(s => s.pageTransition)
-  const demoMode = useGridStore(s => s.demoMode)
-  const toggleDemoMode = useGridStore(s => s.toggleDemoMode)
-  const settings = useGridStore(s => s.settings)
-  const setNavigate = useGridStore(s => s.setNavigate)
-  const setPage = useGridStore(s => s.setPage)
-  const syncCurrentPage = useGridStore(s => s.syncCurrentPage)
+/** Keep the URL (shareable deep links) and the store in sync both ways. */
+function useUrlStateSync() {
+  const navigate = useNavigate()
+  const location = useLocation()
   const filters = useGridStore(s => s.filters)
   const setFilter = useGridStore(s => s.setFilter)
   const selectedHousehold = useGridStore(s => s.selectedHousehold)
   const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
   const timelineMode = useGridStore(s => s.timelineMode)
-  const timelinePlaying = useGridStore(s => s.timelinePlaying)
   const setTimelineMode = useGridStore(s => s.setTimelineMode)
   const setTimelineHour = useGridStore(s => s.setTimelineHour)
   const focusedCityId = useGridStore(s => s.focusedCityId)
   const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
-  const setCommandPaletteOpen = useGridStore(s => s.setCommandPaletteOpen)
-
-  const navigate = useNavigate()
-  const location = useLocation()
-  const quality = useAdaptiveQuality()
-  
-  useEffect(() => {
-    if (setNavigate) setNavigate(navigate)
-  }, [navigate, setNavigate])
-
-  useEffect(() => {
-    syncCurrentPage(location.pathname)
-  }, [location.pathname, syncCurrentPage])
-
+  const settings = useGridStore(s => s.settings)
+  const setPage = useGridStore(s => s.setPage)
+  const booted = useRef(false)
   const currentPage = pathToPage(location.pathname)
-  const showOpsChrome = currentPage !== 'profile'
 
-  const isDark = theme === 'dark'
-  const safeKpis = normalizeKpis(kpis)
-  const visualSettings = normalizeVisualSettings(settings)
-
+  // URL → store (also handles the one-time "default page / default zone" settings on first load)
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const zone = params.get('zone')
@@ -864,52 +81,39 @@ function Layout({ children }) {
     const household = params.get('household')
     const city = params.get('city')
 
-    if (zone && FILTER_ZONE_OPTIONS.has(zone) && zone !== filters.zone) {
-      setFilter('zone', zone)
-    }
-    if (type && FILTER_TYPE_OPTIONS.has(type) && type !== filters.type) {
-      setFilter('type', type)
-    }
-    if (mode && ['live', 'replay'].includes(mode) && mode !== timelineMode) {
-      setTimelineMode(mode)
-    }
-    if ((mode || timelineMode) === 'replay' && hour !== null) {
-      const parsedHour = parseInt(hour, 10)
-      if (Number.isFinite(parsedHour) && parsedHour !== filters.hour) {
-        setTimelineHour(parsedHour)
+    if (!booted.current) {
+      booted.current = true
+      if (!zone && settings?.defaultZone && FILTER_ZONE_OPTIONS.has(settings.defaultZone)) setFilter('zone', settings.defaultZone)
+      if (location.pathname === '/' && !location.search && settings?.defaultPage && settings.defaultPage !== 'hero') {
+        setPage(settings.defaultPage, { replace: true, transition: false })
       }
+    }
+
+    if (zone && FILTER_ZONE_OPTIONS.has(zone) && zone !== filters.zone) setFilter('zone', zone)
+    if (type && FILTER_TYPE_OPTIONS.has(type) && type !== filters.type) setFilter('type', type)
+    if (mode && ['live', 'replay'].includes(mode) && mode !== timelineMode) setTimelineMode(mode)
+    if (mode === 'replay' && hour !== null) {
+      const parsedHour = parseInt(hour, 10)
+      if (Number.isFinite(parsedHour) && parsedHour !== filters.hour) setTimelineHour(parsedHour)
     }
     if (household !== null) {
-      const parsedHousehold = parseInt(household, 10) - 1
-      if (Number.isFinite(parsedHousehold) && parsedHousehold >= 0 && parsedHousehold < HH.length && parsedHousehold !== selectedHousehold) {
-        setSelectedHousehold(parsedHousehold)
-      }
+      const parsed = parseInt(household, 10) - 1
+      if (Number.isFinite(parsed) && parsed >= 0 && parsed < HH.length && parsed !== selectedHousehold) setSelectedHousehold(parsed)
     }
-    if (city && city !== focusedCityId) {
-      setFocusedCityId(city)
-    }
-  }, [
-    filters.hour,
-    filters.type,
-    filters.zone,
-    focusedCityId,
-    location.search,
-    selectedHousehold,
-    setFilter,
-    setFocusedCityId,
-    setSelectedHousehold,
-    setTimelineHour,
-    setTimelineMode,
-    timelineMode,
-  ])
+    if (city && city !== focusedCityId) setFocusedCityId(city)
+    // Only react to URL changes — store → URL is handled below.
+  }, [location.search]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // store → URL. Only non-default state is written, so plain page links stay clean.
   useEffect(() => {
     const params = new URLSearchParams()
     if (filters.zone !== 'all') params.set('zone', filters.zone)
     if (filters.type !== 'all') params.set('type', filters.type)
-    params.set('mode', timelineMode)
-    params.set('hour', String(filters.hour))
-    if (selectedHousehold !== null) params.set('household', String(selectedHousehold + 1))
+    if (timelineMode === 'replay') {
+      params.set('mode', 'replay')
+      params.set('hour', String(filters.hour))
+    }
+    if (currentPage === 'detail' && selectedHousehold !== null) params.set('household', String(selectedHousehold + 1))
     if (focusedCityId) params.set('city', focusedCityId)
 
     const nextSearch = params.toString()
@@ -917,242 +121,176 @@ function Layout({ children }) {
     if (nextSearch !== currentSearch) {
       navigate({ pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' }, { replace: true })
     }
-  }, [
-    filters.hour,
-    filters.type,
-    filters.zone,
-    focusedCityId,
-    location.pathname,
-    location.search,
-    navigate,
-    selectedHousehold,
-    timelineMode,
-  ])
+  }, [filters.hour, filters.type, filters.zone, focusedCityId, location.pathname, location.search, navigate, selectedHousehold, timelineMode, currentPage])
+}
+
+function useTimelineClock() {
+  const timelineMode = useGridStore(s => s.timelineMode)
+  const timelinePlaying = useGridStore(s => s.timelinePlaying)
+  const setTimelineHour = useGridStore(s => s.setTimelineHour)
 
   useEffect(() => {
     if (timelineMode !== 'live') return
-
     const syncHour = () => {
       const liveHour = getIstHour()
-      if (filters.hour !== liveHour) setTimelineHour(liveHour)
+      if (useGridStore.getState().filters.hour !== liveHour) setTimelineHour(liveHour)
     }
-
     syncHour()
     const timer = window.setInterval(syncHour, 60000)
     return () => window.clearInterval(timer)
-  }, [filters.hour, setTimelineHour, timelineMode])
+  }, [setTimelineHour, timelineMode])
 
   useEffect(() => {
     if (timelineMode !== 'replay' || !timelinePlaying) return
-    const timer = window.setInterval(() => setTimelineHour(filters.hour + 1), 1400)
+    const timer = window.setInterval(() => setTimelineHour(useGridStore.getState().filters.hour + 1), 1400)
     return () => window.clearInterval(timer)
-  }, [filters.hour, setTimelineHour, timelineMode, timelinePlaying])
+  }, [setTimelineHour, timelineMode, timelinePlaying])
+}
 
-  // Keyboard shortcuts
+function useGlobalShortcuts() {
   useEffect(() => {
     function onKey(e) {
-      if (e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT') return
-      
-      const key = e.key
-      let targetPage = null
-      if (key === '1') targetPage = 'hero'
-      if (key === '2') targetPage = 'city'
-      if (key === '3') targetPage = 'analytics'
-      if (key === '4') targetPage = 'heatmap'
-      if (key === '5') targetPage = 'comparison'
-      if (key === '6') targetPage = 'detail'
-      if (key === '7') targetPage = 'efficiency'
-      if (key === '8') targetPage = 'stress'
-      if (key === '9') targetPage = 'globe'
-      if (key === '0') targetPage = 'leaderboard'
-      if (key === '-') targetPage = 'challenges'
-      if (key === '=') targetPage = 'profile'
-      
-      if (targetPage) {
-        setPage(targetPage)
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return
+      const s = useGridStore.getState()
+      // Modal overlays own the keyboard while open (onboarding isn't shown during the demo tour).
+      if (s.commandPaletteOpen || s.shortcutsOpen || (!s.onboardingSeen && !s.demoMode)) return
+
+      if (SHORTCUT_PAGES[e.key]) {
+        s.setPage(SHORTCUT_PAGES[e.key])
+        return
       }
-      
-      if (e.key.toLowerCase()==='d') toggleDemoMode()
+      switch (e.key) {
+        case '?':
+          e.preventDefault(); s.setShortcutsOpen(true); break
+        case '/':
+          e.preventDefault(); s.setCommandPaletteOpen(true); break
+        case 'd': case 'D':
+          s.toggleDemoMode(); break
+        case 'l': case 'L':
+          s.setTimelineMode('live'); break
+        case ' ':
+          if (e.target === document.body) { e.preventDefault(); s.toggleTimelinePlaying() }
+          break
+        case 'ArrowLeft': case 'ArrowRight':
+          if (e.target === document.body && !e.shiftKey) {
+            e.preventDefault()
+            s.setTimelineMode('replay')
+            s.setTimelineHour(s.filters.hour + (e.key === 'ArrowRight' ? 1 : -1))
+          }
+          break
+        default:
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [setPage, toggleDemoMode])
+  }, [])
+}
 
-  // Light mode CSS vars
-  const lightVars = !isDark ? `
-    :root {
-      --bg-primary: #f0f4ff;
-      --bg-panel: #ffffff;
-      --accent: #0066cc;
-      --text-primary: #0a0a1a;
-    }
-    body { background: #f0f4ff !important; }
-    .panel-override { background: rgba(0,0,0,0.04) !important; border-color: rgba(0,102,204,0.2) !important; }
-  ` : ''
+function Layout({ children }) {
+  const pageTransition = useGridStore(s => s.pageTransition)
+  const demoMode = useGridStore(s => s.demoMode)
+  const settings = useGridStore(s => s.settings)
+  const setNavigate = useGridStore(s => s.setNavigate)
+  const syncCurrentPage = useGridStore(s => s.syncCurrentPage)
+  const sanitizeAlerts = useGridStore(s => s.sanitizeAlerts)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const quality = useAdaptiveQuality()
+  const { isMobile } = useViewport()
+  const updateSettings = useGridStore(s => s.updateSettings)
+  // Phones start with the ops chrome compact so page content is above the fold;
+  // expanding there is per-session and doesn't overwrite the desktop preference.
+  const [mobileChromeOpen, setMobileChromeOpen] = useState(false)
+  const chromeCollapsed = isMobile ? !mobileChromeOpen : !!settings?.layout?.briefingCollapsed
+  const toggleChrome = isMobile ? () => setMobileChromeOpen(o => !o) : () => updateSettings('layout.briefingCollapsed', !chromeCollapsed)
+  const visualSettings = normalizeVisualSettings(settings)
+  const currentPage = pathToPage(location.pathname)
+  const showOpsChrome = currentPage !== 'profile'
+  const mainRef = useRef(null)
 
-  // Format live ticker
-  const liveKwh = safeKpis.total_kwh.toFixed(1)
-  const prevKwhRef = useRef(safeKpis.total_kwh)
-  const [kwhDir, setKwhDir] = useState('▲')
+  useEffect(() => { setNavigate(navigate) }, [navigate, setNavigate])
+  useEffect(() => { syncCurrentPage(location.pathname) }, [location.pathname, syncCurrentPage])
+  useEffect(() => { sanitizeAlerts() }, [sanitizeAlerts])
   useEffect(() => {
-    sanitizeAlerts()
-  }, [sanitizeAlerts])
+    document.title = `${PAGE_LABELS[currentPage] || 'Dashboard'} · GridPulse`
+    window.scrollTo({ top: 0 })
+  }, [currentPage])
 
-  useEffect(() => {
-    const activeCount = (Array.isArray(alerts) ? alerts : []).filter((a) => a && a.status !== 'resolved').length
-    if (activeCount !== safeKpis.active_alerts) {
-      setKpis({ ...safeKpis, active_alerts: activeCount })
-    }
-  }, [alerts, safeKpis, setKpis])
+  useUrlStateSync()
+  useTimelineClock()
+  useGlobalShortcuts()
 
-  useEffect(() => {
-    setKwhDir(safeKpis.total_kwh >= prevKwhRef.current ? '▲' : '▼')
-    prevKwhRef.current = safeKpis.total_kwh
-  }, [safeKpis.total_kwh])
+  const reduceMotion = visualSettings.reducedMotion || quality.reducedMotion
 
   return (
-    <div style={{ background: isDark?'#050a14':'#f0f4ff', minHeight:'100vh', color: isDark?'#e0f4ff':'#0a0a1a', fontFamily:'Inter,sans-serif', position:'relative', transition:'background 0.3s, color 0.3s' }}>
+    <div className={reduceMotion ? 'gp-reduced-motion' : undefined} style={{ background: '#050a14', minHeight: '100vh', color: '#e0f4ff', fontFamily: 'Inter,sans-serif', position: 'relative' }}>
+      <a href="#main-content" className="gp-skip-link" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>
 
-      {/* Grid background */}
-      <div style={{position:'fixed',top:0,left:0,right:0,bottom:0,backgroundImage:'linear-gradient(rgba(0,212,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(0,212,255,0.04) 1px,transparent 1px)',backgroundSize:'40px 40px',pointerEvents:'none',zIndex:0,opacity:isDark?1:0.3}}/>
+      <div aria-hidden="true" style={{ position: 'fixed', inset: 0, backgroundImage: 'linear-gradient(rgba(0,212,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(0,212,255,0.04) 1px,transparent 1px)', backgroundSize: '40px 40px', pointerEvents: 'none', zIndex: 0 }} />
 
-      {/* Scanline CRT overlay */}
       {visualSettings.scanlines && (
-        <div style={{position:'fixed',top:0,left:0,width:'100vw',height:'100vh',background:'repeating-linear-gradient(0deg,rgba(0,0,0,0.03) 0px,rgba(0,0,0,0.03) 1px,transparent 1px,transparent 2px)',pointerEvents:'none',zIndex:9996,animation:'scanline 8s linear infinite',opacity:isDark?1:0.3}}/>
+        <div aria-hidden="true" style={{ position: 'fixed', inset: 0, background: 'repeating-linear-gradient(0deg,rgba(0,0,0,0.03) 0px,rgba(0,0,0,0.03) 1px,transparent 1px,transparent 2px)', pointerEvents: 'none', zIndex: 9996 }} />
       )}
 
-      {/* Ambient floating particles */}
-      {!visualSettings.reducedMotion && <AmbientParticles speed={visualSettings.particleSpeed} count={quality.ambientParticles}/>}
+      {!reduceMotion && <AmbientParticles speed={visualSettings.particleSpeed} count={quality.ambientParticles} />}
 
-      {/* Page transition wipe */}
-      {pageTransition && !visualSettings.reducedMotion && (
-        <div style={{position:'fixed',inset:0,zIndex:9995,pointerEvents:'none',background:'linear-gradient(90deg,transparent,rgba(0,212,255,0.12),transparent)',animation:'electricWipe 0.45s ease forwards'}}/>
+      {pageTransition && !reduceMotion && (
+        <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 9995, pointerEvents: 'none', background: 'linear-gradient(90deg,transparent,rgba(0,212,255,0.12),transparent)', animation: 'electricWipe 0.45s ease forwards' }} />
       )}
 
-      {/* Top Nav */}
-      <nav style={{position:'sticky',top:0,zIndex:200,background:isDark?'rgba(5,10,20,0.96)':'rgba(240,244,255,0.97)',backdropFilter:'blur(12px)',borderBottom:`1px solid ${isDark?'rgba(0,212,255,0.2)':'rgba(0,102,204,0.15)'}`,padding:'0 12px',display:'flex',alignItems:'center',gap:5,height:52,flexWrap:'nowrap',overflowX:'auto'}}>
-
-        {/* Logo */}
-        <div style={{fontFamily:'Orbitron,monospace',fontSize:13,fontWeight:900,color:'#00d4ff',letterSpacing:2,marginRight:6,flexShrink:0}}>⚡ GRIDPULSE</div>
-
-        {/* Page buttons */}
-        {NAV_ITEMS.map(({page,label,key,path})=>(
-          <button key={page} onClick={()=>setPage(page)} style={{background:currentPage===page?'rgba(0,212,255,0.12)':'transparent',border:`1px solid ${currentPage===page?'#00d4ff':'rgba(0,212,255,0.15)'}`,color:currentPage===page?'#00d4ff':'rgba(224,244,255,0.55)',fontFamily:'Inter,sans-serif',fontSize:9,fontWeight:500,padding:'4px 8px',borderRadius:4,cursor:'pointer',transition:'all 0.2s',whiteSpace:'nowrap',boxShadow:currentPage===page?'0 0 8px rgba(0,212,255,0.2)':'none'}}>
-            <span style={{opacity:0.35,fontSize:7,marginRight:2}}>[{key}]</span>{label}
-          </button>
-        ))}
-
-        {/* Spacer */}
-        <div style={{flex:1}}/>
-
-        {/* Live kWh ticker */}
-        <div style={{fontSize:10,fontFamily:'Orbitron,monospace',color:kwhDir==='▲'?'#ff4444':'#00ff88',letterSpacing:0.5,flexShrink:0,transition:'color 0.3s'}}>
-          {liveKwh} kWh {kwhDir}
-        </div>
-
-        {/* WS status */}
-        <div style={{display:'flex',alignItems:'center',gap:4,fontSize:9,color:wsConnected?'#00ff88':'#ff4444',flexShrink:0}}>
-          <div style={{width:6,height:6,borderRadius:'50%',background:wsConnected?'#00ff88':'#ff4444',boxShadow:`0 0 6px ${wsConnected?'#00ff88':'#ff4444'}`,animation:wsConnected?'wsLivePulse 2s ease-in-out infinite':undefined}}/>
-          {wsConnected?'LIVE':'OFFLINE'}
-        </div>
-
-        {/* Demo mode toggle */}
-        <button onClick={toggleDemoMode} title="Demo Mode [D]" style={{background:demoMode?'rgba(255,170,0,0.2)':'transparent',border:`1px solid ${demoMode?'#ffaa00':'rgba(0,212,255,0.2)'}`,color:demoMode?'#ffaa00':'rgba(224,244,255,0.4)',fontSize:10,padding:'4px 8px',borderRadius:4,cursor:'pointer',flexShrink:0,animation:demoMode?'demoGlow 2s ease-in-out infinite':undefined}}>
-          {demoMode?'⏹ DEMO':'▶ DEMO'}
-        </button>
-
-        <button onClick={() => setCommandPaletteOpen(true)} title="Command Palette [Ctrl/Cmd+K]" style={{background:'transparent',border:'1px solid rgba(0,212,255,0.2)',color:'rgba(224,244,255,0.55)',fontSize:10,padding:'4px 8px',borderRadius:4,cursor:'pointer',flexShrink:0,fontFamily:'Orbitron,monospace'}}>
-          ⌘K
-        </button>
-
-        {/* Theme toggle */}
-        <button onClick={toggleTheme} title="Toggle theme" style={{background:'transparent',border:'1px solid rgba(0,212,255,0.2)',color:'rgba(224,244,255,0.6)',fontSize:14,padding:'3px 8px',borderRadius:4,cursor:'pointer',flexShrink:0}}>
-          {isDark?'☀️':'🌙'}
-        </button>
-
-        {/* Notification bell */}
-        <NotificationBell/>
-
-        {/* Profile avatar */}
-        <button onClick={()=>setPage('profile')} title="Profile & Settings [=]" style={{width:28,height:28,borderRadius:'50%',background:currentPage==='profile'?'rgba(0,212,255,0.25)':'rgba(0,212,255,0.1)',border:`1px solid ${currentPage==='profile'?'#00d4ff':'rgba(0,212,255,0.3)'}`,color:'#00d4ff',fontSize:10,fontFamily:'Orbitron,monospace',fontWeight:700,cursor:'pointer',flexShrink:0,display:'flex',alignItems:'center',justifyContent:'center'}}>
-          GA
-        </button>
-      </nav>
-
-      {/* Demo mode banner (sits below nav) */}
-      <DemoModeTour/>
+      <AppNav currentPage={currentPage} />
+      <DemoModeTour />
 
       {showOpsChrome && (
-        <div style={{position:'relative',zIndex:3,paddingTop:demoMode?28:0}}>
-          <OperatorBriefing/>
-          <TimelineControlBar/>
+        <div style={{ position: 'relative', zIndex: 3, paddingTop: demoMode ? 32 : 0 }}>
+          <OperatorBriefing collapsed={chromeCollapsed} onToggle={toggleChrome} />
+          {!chromeCollapsed && <TimelineControlBar />}
         </div>
       )}
 
-      {/* Page content — wrapped in error boundary */}
-      <main style={{position:'relative',zIndex:2,paddingTop:showOpsChrome?12:(demoMode?28:0)}}>
-        <ErrorBoundary key={currentPage} label={currentPage}>
-          <Suspense fallback={<div style={{padding:32}}><Skeleton h={400}/></div>}>
+      <main id="main-content" ref={mainRef} tabIndex={-1} style={{ position: 'relative', zIndex: 2, paddingTop: showOpsChrome ? 8 : (demoMode ? 32 : 0), paddingBottom: 96, outline: 'none' }}>
+        <ErrorBoundary key={currentPage} label={PAGE_LABELS[currentPage] || currentPage}>
+          <Suspense fallback={<div style={{ padding: 16 }}><Skeleton h={400} /></div>}>
             {children}
           </Suspense>
         </ErrorBoundary>
       </main>
 
-      {/* AI Chat bubble — isolated error boundary */}
-      <ErrorBoundary label="AI Chat">
-        <AIChatBubble/>
+      <ErrorBoundary label="AI Chat" fallback={null}>
+        <Suspense fallback={null}>
+          <AIChatBubble />
+        </Suspense>
       </ErrorBoundary>
 
-      {/* Toast notification container */}
-      <ToastContainer/>
-
-      <CommandPalette/>
-      {!demoMode && <OnboardingOverlay/>}
-
-      {/* Global styles */}
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap');
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        ::-webkit-scrollbar { width:6px; height:6px; }
-        ::-webkit-scrollbar-track { background:#050a14; }
-        ::-webkit-scrollbar-thumb { background:#00d4ff; border-radius:3px; }
-        ::-webkit-scrollbar-thumb:hover { background:#00ffcc; }
-        @keyframes scanline { 0%{background-position:0 0} 100%{background-position:0 100vh} }
-        @keyframes electricWipe { 0%{transform:translateX(-100%);opacity:0} 50%{opacity:1} 100%{transform:translateX(100%);opacity:0} }
-        @keyframes wsLivePulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.4;transform:scale(1.3)} }
-        @keyframes shimmer { 0%,100%{transform:translateX(-100%)} 50%{transform:translateX(100%)} }
-        @keyframes skeletonShimmer { 0%,100%{background-position:0% 0} 50%{background-position:100% 0} }
-        @keyframes demoGlow { 0%,100%{box-shadow:0 0 4px rgba(255,170,0,0.3)} 50%{box-shadow:0 0 12px rgba(255,170,0,0.7)} }
-        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
-        @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
-        ${lightVars}
-      `}</style>
+      <ToastContainer />
+      <CommandPalette />
+      <ShortcutsOverlay />
+      {!demoMode && <OnboardingOverlay />}
     </div>
   )
 }
 
-// ─── Root App ─────────────────────────────────────────────────────────────────
 export default function App() {
-  useLiveData() // Start WebSocket live data
+  useLiveData()
 
   return (
     <BrowserRouter>
       <Layout>
         <Routes>
-          <Route path="/" element={<PAGE_MAP.globe />} />
-          <Route path="/hero" element={<PAGE_MAP.hero />} />
-          <Route path="/city" element={<PAGE_MAP.city />} />
-          <Route path="/analytics" element={<PAGE_MAP.analytics />} />
-          <Route path="/heatmap" element={<PAGE_MAP.heatmap />} />
-          <Route path="/comparison" element={<PAGE_MAP.comparison />} />
-          <Route path="/detail" element={<PAGE_MAP.detail />} />
-          <Route path="/efficiency" element={<PAGE_MAP.efficiency />} />
-          <Route path="/stress" element={<PAGE_MAP.stress />} />
-          <Route path="/globe" element={<PAGE_MAP.globe />} />
-          <Route path="/leaderboard" element={<PAGE_MAP.leaderboard />} />
-          <Route path="/challenges" element={<PAGE_MAP.challenges />} />
-          <Route path="/profile" element={<PAGE_MAP.profile />} />
-          <Route path="*" element={<Navigate to={pageToPath('hero')} replace />} />
+          <Route path="/" element={<PageHero />} />
+          <Route path="/hero" element={<Navigate to="/" replace />} />
+          <Route path="/city" element={<PageCity />} />
+          <Route path="/analytics" element={<PageAnalytics />} />
+          <Route path="/heatmap" element={<PageHeatmap />} />
+          <Route path="/comparison" element={<PageComparison />} />
+          <Route path="/detail" element={<PageDetail />} />
+          <Route path="/efficiency" element={<PageEfficiency />} />
+          <Route path="/stress" element={<PageStress />} />
+          <Route path="/globe" element={<PageGlobe />} />
+          <Route path="/leaderboard" element={<PageLeaderboard />} />
+          <Route path="/challenges" element={<PageChallenges />} />
+          <Route path="/profile" element={<PageProfile />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>
     </BrowserRouter>

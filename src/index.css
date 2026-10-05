@@ -12,9 +12,95 @@ html, body, #root {
   min-height: 100vh;
 }
 
+html {
+  color-scheme: dark;
+}
+
 body {
   background: #050a14;
   color: #e0f4ff;
   font-family: 'Inter', sans-serif;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
+
+select option {
+  background: #07121f;
+  color: #e0f4ff;
+}
+
+/* ── Scrollbars ─────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #050a14; }
+::-webkit-scrollbar-thumb { background: rgba(0, 212, 255, 0.6); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #00ffcc; }
+* { scrollbar-color: rgba(0, 212, 255, 0.5) #050a14; scrollbar-width: thin; }
+
+::selection { background: rgba(0, 212, 255, 0.3); color: #e0f4ff; }
+
+/* ── Focus + interaction ────────────────────────────────────── */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible, summary:focus-visible {
+  outline: 2px solid #00d4ff !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 12px rgba(0, 212, 255, 0.5);
+}
+button:not(:disabled):hover { filter: brightness(1.15); }
+button:disabled { cursor: not-allowed; }
+
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
+}
+
+.gp-skip-link {
+  position: fixed; top: 8px; left: 8px; z-index: 10001;
+  padding: 8px 14px; border-radius: 4px;
+  background: #00d4ff; color: #050a14; font-weight: 700; font-size: 12px;
+  transform: translateY(-200%); transition: transform 0.2s;
+}
+.gp-skip-link:focus { transform: translateY(0); }
+
+/* Clickable card wrapper: a reset <button> around a Panel/Stat */
+.gp-card-btn {
+  display: block; width: 100%; background: none; border: none; padding: 0; margin: 0;
+  font: inherit; color: inherit; text-align: inherit; cursor: pointer; border-radius: 8px;
+}
+.gp-card-btn > div { transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s; }
+.gp-card-btn:hover > div { border-color: rgba(0, 212, 255, 0.55) !important; transform: translateY(-1px); }
+.gp-eff-card:hover > div { border-color: var(--c) !important; }
+.gp-card-btn:hover { filter: none; }
+
+.gp-cta { transition: box-shadow 0.3s, transform 0.3s; }
+.gp-cta:hover { box-shadow: 0 0 20px rgba(0, 212, 255, 0.3); transform: translateY(-2px); }
+
+.gp-row:hover { background: rgba(0, 212, 255, 0.05); }
+
+.gp-spin { animation-name: spin; animation-timing-function: linear; animation-iteration-count: infinite; }
+
+/* ── Keyframes shared across the app ─────────────────────────── */
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes electricWipe { 0% { transform: translateX(-100%); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateX(100%); opacity: 0; } }
+@keyframes wsLivePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.3); } }
+@keyframes skeletonShimmer { 0%, 100% { background-position: 0% 0; } 50% { background-position: 100% 0; } }
+@keyframes demoGlow { 0%, 100% { box-shadow: 0 0 4px rgba(255,170,0,0.3); } 50% { box-shadow: 0 0 12px rgba(255,170,0,0.7); } }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes slideInRight { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+
+/* ── Reduced motion (OS setting or Profile → Visual) ─────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+.gp-reduced-motion *, .gp-reduced-motion *::before, .gp-reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }

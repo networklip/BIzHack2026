@@ -3,10 +3,44 @@
  * Combines UI, Data, and Alert slices for a modular architecture.
  */
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
-import { createUISlice, DEFAULT_SETTINGS, mergeSettings } from './store/uiSlice'
-import { createDataSlice, DEFAULT_KPIS, mergeKpis } from './store/dataSlice'
+import { persist, createJSONStorage } from 'zustand/middleware'
+import { createUISlice, mergeSettings } from './store/uiSlice'
+import { createDataSlice, mergeKpis } from './store/dataSlice'
 import { createAlertSlice, makeAlert } from './store/alertSlice'
+
+const STORAGE_KEY = 'gridpulse-v3'
+const WRITE_DELAY_MS = 800
+
+// The live feed updates the store every ~2s; writing localStorage on each update is
+// wasted work. Coalesce writes and flush when the page is hidden or closed.
+const pendingWrites = new Map()
+let writeTimer = null
+
+function flushWrites() {
+  clearTimeout(writeTimer)
+  writeTimer = null
+  pendingWrites.forEach((value, name) => {
+    try { localStorage.setItem(name, value) } catch { /* quota / private mode */ }
+  })
+  pendingWrites.clear()
+}
+
+const debouncedStorage = {
+  getItem: (name) => pendingWrites.get(name) ?? localStorage.getItem(name),
+  setItem: (name, value) => {
+    pendingWrites.set(name, value)
+    if (!writeTimer) writeTimer = setTimeout(flushWrites, WRITE_DELAY_MS)
+  },
+  removeItem: (name) => {
+    pendingWrites.delete(name)
+    localStorage.removeItem(name)
+  },
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushWrites)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushWrites() })
+}
 
 export const useGridStore = create(
   persist(
@@ -18,7 +52,8 @@ export const useGridStore = create(
       setNavigate: (navigateFn) => set({ navigate: navigateFn }),
     }),
     {
-      name: 'gridpulse-v3',
+      name: STORAGE_KEY,
+      storage: createJSONStorage(() => debouncedStorage),
       merge: (persistedState, currentState) => {
         const source = persistedState && typeof persistedState === 'object' ? persistedState : {}
         const alerts = Array.isArray(source.alerts)
@@ -27,9 +62,11 @@ export const useGridStore = create(
         
         // Using DEFAULT values directly to ensure no undefined property errors
         const DEFAULT_FILTERS = { zone: 'all', type: 'all', hour: 14, date: null }
+        // Light theme was retired (DESIGN.md is dark-only); ignore any persisted value.
+        const { theme: _legacyTheme, ...rest } = source
         return {
           ...currentState,
-          ...source,
+          ...rest,
           filters: { ...DEFAULT_FILTERS, ...(source.filters || currentState.filters) },
           kpis: mergeKpis(source.kpis || currentState.kpis),
           settings: mergeSettings(source.settings || currentState.settings),
@@ -37,13 +74,14 @@ export const useGridStore = create(
         }
       },
       partialize: (s) => ({
-        theme: s.theme,
         settings: s.settings,
         filters: s.filters,
         selectedHousehold: s.selectedHousehold,
         timelineMode: s.timelineMode,
         onboardingSeen: s.onboardingSeen,
         focusedCityId: s.focusedCityId,
+        joinedChallenges: s.joinedChallenges,
+        reportsGenerated: s.reportsGenerated,
         notifications: s.notifications.slice(0, 50),
         chatHistory: s.chatHistory.slice(-20),
         alerts: s.alerts.slice(0, 50),
@@ -51,3 +89,37 @@ export const useGridStore = create(
     }
   )
 )
+
+
+// Keep user-level data in sync across open tabs. View state (filters, page, timeline,
+// focused city) stays per-tab so one tab doesn't rearrange another.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return
+    try {
+      const incoming = JSON.parse(event.newValue)?.state
+      if (!incoming) return
+      const s = useGridStore.getState()
+      const next = {
+        settings: mergeSettings(incoming.settings || s.settings),
+        onboardingSeen: incoming.onboardingSeen ?? s.onboardingSeen,
+        joinedChallenges: Array.isArray(incoming.joinedChallenges) ? incoming.joinedChallenges : s.joinedChallenges,
+        reportsGenerated: incoming.reportsGenerated ?? s.reportsGenerated,
+        alerts: Array.isArray(incoming.alerts) ? incoming.alerts.map(makeAlert) : s.alerts,
+        notifications: Array.isArray(incoming.notifications) ? incoming.notifications : s.notifications,
+        chatHistory: Array.isArray(incoming.chatHistory) ? incoming.chatHistory : s.chatHistory,
+      }
+      const current = {
+        settings: mergeSettings(s.settings), onboardingSeen: s.onboardingSeen, joinedChallenges: s.joinedChallenges,
+        reportsGenerated: s.reportsGenerated, alerts: s.alerts.slice(0, 50), notifications: s.notifications.slice(0, 50), chatHistory: s.chatHistory.slice(-20),
+      }
+      // Applying triggers our own write (and a storage event in the other tab) — only do it
+      // when something shared actually changed, or the two tabs would echo writes forever.
+      if (JSON.stringify(next) === JSON.stringify(current)) return
+      pendingWrites.delete(STORAGE_KEY) // the other tab's write is newer than ours
+      useGridStore.setState(next)
+    } catch {
+      // Ignore malformed payloads from other versions of the app
+    }
+  })
+}

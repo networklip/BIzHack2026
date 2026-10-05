@@ -1,4 +1,9 @@
+import { playAlertChime } from '../utils/sound'
+
 let _notifId = 100
+let _alertSeq = 0
+
+const SEVERITY_SETTING = { critical: 'critical', warning: 'warnings', info: 'info' }
 
 function makeNotif(type, severity, hh, message) {
   return { id: ++_notifId, type, severity, hh, message, timestamp: new Date().toISOString(), read: false }
@@ -6,7 +11,7 @@ function makeNotif(type, severity, hh, message) {
 
 export function makeAlert(alert) {
   return {
-    id: alert.id ?? Date.now(),
+    id: alert.id ?? `A-${Date.now().toString(36)}-${++_alertSeq}`,
     household_id: alert.household_id ?? null,
     type: alert.type ?? 'ANOMALY',
     severity: alert.severity ?? 'warning',
@@ -80,6 +85,14 @@ export const createAlertSlice = (set, get) => ({
       )
       return { alerts: nextAlerts, kpis: { ...s.kpis, active_alerts: activeAlertCount(nextAlerts) } }
     }),
+  acknowledgeAllOpen: (actor = 'operator') =>
+    set((s) => {
+      const now = new Date().toISOString()
+      const nextAlerts = s.alerts.map((a) =>
+        a.status === 'open' ? { ...a, status: 'acknowledged', acknowledgedBy: actor, acknowledgedAt: now } : a
+      )
+      return { alerts: nextAlerts, kpis: { ...s.kpis, active_alerts: activeAlertCount(nextAlerts) } }
+    }),
   getActiveAlertsCount: () => activeAlertCount(get().alerts),
 
   // Notifications
@@ -90,8 +103,17 @@ export const createAlertSlice = (set, get) => ({
     makeNotif('BILLING',    'warning',  'HH-06', 'Kumar Family on track to exceed budget by ₹800'),
     makeNotif('PEAK',       'info',     'ALL',   'High demand predicted 8pm — North Zone'),
   ],
-  addNotification: (notif) =>
-    set((s) => ({ notifications: [{ ...notif, id: ++_notifId, timestamp: new Date().toISOString(), read: false }, ...s.notifications.slice(0, 49)] })),
+  // Honours Profile → Notifications: master switch, per-severity filters and the critical chime.
+  addNotification: (notif) => {
+    const prefs = get().settings?.notifications || {}
+    if (prefs.enabled === false) return
+    const severityKey = SEVERITY_SETTING[notif.severity]
+    if (severityKey && prefs[severityKey] === false) return
+    set((s) => ({ notifications: [{ ...notif, id: ++_notifId, timestamp: new Date().toISOString(), read: false }, ...s.notifications.slice(0, 49)] }))
+    if (notif.severity === 'critical' && prefs.sound) playAlertChime()
+  },
+  markRead: (id) => set((s) => ({ notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)) })),
+  clearNotifications: () => set({ notifications: [] }),
   markAllRead: () => set((s) => ({ notifications: s.notifications.map((n) => ({ ...n, read: true })) })),
   dismissNotif: (id) => set((s) => ({ notifications: s.notifications.filter((n) => n.id !== id) })),
   getUnreadCount: () => get().notifications.filter((n) => !n.read).length,

@@ -1,7 +1,8 @@
 /**
  * GridPulse — PDF Generation Overlay + trigger hook
  */
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
+import { useGridStore } from './store'
 import { toast } from './hooks/useToast'
 
 export function usePDFReport() {
@@ -9,8 +10,17 @@ export function usePDFReport() {
   const [progress, setProgress] = useState(0)
   const [step, setStep] = useState('')
   const [error, setError] = useState(null)
+  const lastIdx = useRef(null)
+
+  const reset = useCallback(() => {
+    setGenerating(false)
+    setProgress(0)
+    setStep('')
+    setError(null)
+  }, [])
 
   const generate = useCallback(async (hhIdx) => {
+    lastIdx.current = hhIdx
     setGenerating(true)
     setProgress(0)
     setError(null)
@@ -20,27 +30,27 @@ export function usePDFReport() {
         setStep(stepMsg)
         setProgress(pct)
       })
-      toast.success('PDF generated successfully')
+      useGridStore.getState().recordReportGenerated()
+      toast.success('PDF report downloaded')
+      setTimeout(reset, 700)
     } catch (e) {
-      setError(e.message)
-      toast.error('PDF generation failed — please retry')
-    } finally {
-      setTimeout(() => {
-        setGenerating(false)
-        setProgress(0)
-        setStep('')
-      }, 1000)
+      // Keep the overlay up so the error is readable; the user retries or closes it.
+      setError(e?.message || 'Unknown error')
     }
-  }, [])
+  }, [reset])
 
-  return { generating, progress, step, error, generate }
+  const retry = useCallback(() => {
+    if (lastIdx.current !== null) generate(lastIdx.current)
+  }, [generate])
+
+  return { generating, progress, step, error, generate, retry, dismiss: reset }
 }
 
-export function PDFProgressOverlay({ generating, progress, step }) {
+export function PDFProgressOverlay({ generating, progress, step, error, onRetry, onDismiss }) {
   if (!generating) return null
 
   return (
-    <div style={{
+    <div role="status" aria-live="polite" style={{
       position: 'fixed',
       inset: 0,
       background: 'rgba(5,10,20,0.85)',
@@ -52,31 +62,31 @@ export function PDFProgressOverlay({ generating, progress, step }) {
     }}>
       <div style={{
         background: 'rgba(10,20,40,0.98)',
-        border: '1px solid rgba(0,212,255,0.3)',
-        borderRadius: 12,
+        border: `1px solid ${error ? 'rgba(255,68,68,0.4)' : 'rgba(0,212,255,0.3)'}`,
+        borderRadius: 8,
         padding: '32px 40px',
         textAlign: 'center',
-        width: 360,
+        width: 'min(360px, calc(100vw - 32px))',
       }}>
         {/* Animated icon */}
         <div style={{
           fontSize: 36,
           marginBottom: 16,
-          animation: 'pdfSpin 2s linear infinite',
+          animation: error ? 'none' : 'pdfSpin 2s linear infinite',
           display: 'inline-block',
-        }}>📄</div>
+        }}>{error ? '⚠️' : '📄'}</div>
 
         <div style={{
           fontFamily: 'Orbitron, monospace',
           fontSize: 12,
           fontWeight: 700,
-          color: '#00d4ff',
+          color: error ? '#ff4444' : '#00d4ff',
           letterSpacing: 2,
           marginBottom: 8,
-        }}>GENERATING PDF REPORT</div>
+        }}>{error ? 'PDF REPORT FAILED' : 'GENERATING PDF REPORT'}</div>
 
         <div style={{ fontSize: 11, color: 'rgba(224,244,255,0.6)', marginBottom: 20, minHeight: 18 }}>
-          {step}
+          {error || step}
         </div>
 
         {/* Progress bar */}
@@ -101,6 +111,13 @@ export function PDFProgressOverlay({ generating, progress, step }) {
           fontSize: 11,
           color: '#00ffcc',
         }}>{progress}%</div>
+
+        {error && (
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 8 }}>
+            {onRetry && <button onClick={onRetry} style={{ background: 'rgba(0,212,255,0.15)', border: '1px solid #00d4ff', color: '#00d4ff', borderRadius: 4, padding: '7px 14px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>Retry</button>}
+            {onDismiss && <button autoFocus onClick={onDismiss} style={{ background: 'transparent', border: '1px solid rgba(224,244,255,0.3)', color: 'rgba(224,244,255,0.8)', borderRadius: 4, padding: '7px 14px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>Close</button>}
+          </div>
+        )}
 
         {/* Steps */}
         <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>

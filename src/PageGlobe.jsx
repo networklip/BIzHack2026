@@ -3,12 +3,13 @@
  * Full-world landmass overlay with highlighted city hotspots and memoized scene data.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { Html, Line, OrbitControls } from '@react-three/drei'
 import { EffectComposer, Bloom, ChromaticAberration } from '@react-three/postprocessing'
 import * as THREE from 'three'
 import { useGridStore } from './store'
+import { useAdaptiveQuality } from './hooks/useAdaptiveQuality'
+import { normalizeVisualSettings } from './utils/normalize'
 import {
   CITY_BLUEPRINTS,
   METRIC_CONFIG,
@@ -131,10 +132,10 @@ function buildWorldTexture() {
   return texture
 }
 
-function Starfield() {
+function Starfield({ count = 780 }) {
   const coords = useMemo(() => {
-    const positions = new Float32Array(780 * 3)
-    for (let i = 0; i < 780; i += 1) {
+    const positions = new Float32Array(count * 3)
+    for (let i = 0; i < count; i += 1) {
       const radius = 35 + Math.random() * 40
       const theta = Math.random() * Math.PI * 2
       const phi = Math.acos(2 * Math.random() - 1)
@@ -143,7 +144,7 @@ function Starfield() {
       positions[i * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta)
     }
     return positions
-  }, [])
+  }, [count])
 
   return (
     <points frustumCulled={false}>
@@ -346,7 +347,11 @@ function CityMarker({ city, mode, isSelected, isHovered, isDimmed, onSelect, onH
 }
 
 export default function PageGlobe() {
-  const navigate = useNavigate()
+  const quality = useAdaptiveQuality()
+  const settings = useGridStore(s => s.settings)
+  const visual = normalizeVisualSettings(settings)
+  const focusedCityId = useGridStore(s => s.focusedCityId)
+  const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
   const liveReadings = useGridStore(s => s.liveReadings)
   const gridPulse = useGridStore(s => s.gridPulse)
   const kpis = useGridStore(s => s.kpis)
@@ -354,7 +359,9 @@ export default function PageGlobe() {
   const setPage = useGridStore(s => s.setPage)
   const [selectedRegion, setSelectedRegion] = useState('All')
   const [metricMode, setMetricMode] = useState('load')
-  const [selectedCity, setSelectedCity] = useState(null)
+  // Selection is the store's focusedCityId, so the command palette, briefing and URL (?city=) drive it too.
+  const selectedCity = CITY_BLUEPRINTS.some(c => c.id === focusedCityId) ? focusedCityId : null
+  const setSelectedCity = (next) => setFocusedCityId(typeof next === 'function' ? next(selectedCity) : next)
   const [hoveredCity, setHoveredCity] = useState(null)
   const [tick, setTick] = useState(0)
 
@@ -417,7 +424,7 @@ export default function PageGlobe() {
   const visibleCityIds = useMemo(() => new Set(visibleCities.map((city) => city.id)), [visibleCities])
 
   useEffect(() => {
-    if (selectedCity && !visibleCityIds.has(selectedCity)) setSelectedCity(null)
+    if (selectedCity && !visibleCityIds.has(selectedCity)) setSelectedRegion('All')
     if (hoveredCity && !visibleCityIds.has(hoveredCity)) setHoveredCity(null)
   }, [selectedCity, hoveredCity, visibleCityIds])
 
@@ -465,7 +472,7 @@ export default function PageGlobe() {
 
   const filterButtonStyle = (active, tint) => ({
     padding: '7px 10px',
-    borderRadius: 999,
+    borderRadius: 4,
     border: `1px solid ${active ? tint : 'rgba(0,212,255,0.16)'}`,
     background: active ? `${tint}22` : 'rgba(0,0,0,0.2)',
     color: active ? tint : 'rgba(224,244,255,0.72)',
@@ -497,11 +504,12 @@ export default function PageGlobe() {
       </div>
 
       <div className="globe-page-layout">
-        <div style={{ position: 'relative', minHeight: 520, borderRadius: 16, overflow: 'hidden', border: '1px solid rgba(0,212,255,0.16)', background: 'radial-gradient(circle at 30% 20%, rgba(0,212,255,0.08), transparent 38%), #04111b' }}>
+        <div style={{ position: 'relative', height: 'clamp(380px, 68vh, 680px)', alignSelf: 'start', borderRadius: 8, overflow: 'hidden', border: '1px solid rgba(0,212,255,0.16)', background: 'radial-gradient(circle at 30% 20%, rgba(0,212,255,0.08), transparent 38%), #04111b' }}>
           <Canvas
             camera={{ position: [0, 0, 7.2], fov: 39 }}
-            dpr={[1, 1.6]}
+            dpr={quality.dpr}
             gl={{ antialias: true, powerPreference: 'high-performance' }}
+            aria-label={`Interactive 3D globe — ${visibleCities.length} city hotspots, colored by ${metric.label.toLowerCase()}`}
             onPointerMissed={() => {
               setSelectedCity(null)
               setHoveredCity(null)
@@ -512,7 +520,7 @@ export default function PageGlobe() {
             <pointLight position={[7, 5, 10]} intensity={1.65} color="#7ee8ff" />
             <pointLight position={[-8, -6, -8]} intensity={0.65} color="#00ffcc" />
 
-            <Starfield />
+            <Starfield count={quality.starCount} />
 
             <group rotation={GLOBE_ROTATION}>
               <GlobeShell landTexture={landTexture} />
@@ -540,19 +548,19 @@ export default function PageGlobe() {
               enablePan={false}
               minDistance={4.9}
               maxDistance={10.2}
-              autoRotate={!selectedCity}
+              autoRotate={!selectedCity && !visual.reducedMotion}
               autoRotateSpeed={0.32}
               minPolarAngle={Math.PI / 4.3}
               maxPolarAngle={Math.PI / 1.72}
             />
 
             <EffectComposer>
-              <Bloom luminanceThreshold={0.22} luminanceSmoothing={0.75} intensity={1.1} />
-              <ChromaticAberration offset={[0.0007, 0.00055]} />
+              <Bloom luminanceThreshold={0.22} luminanceSmoothing={0.75} intensity={quality.bloomIntensity * (visual.bloomIntensity / 1.5)} />
+              <ChromaticAberration offset={quality.chromaticOffset} />
             </EffectComposer>
           </Canvas>
 
-          <div style={{ position: 'absolute', top: 14, left: 14, maxWidth: 280, padding: '12px 14px', borderRadius: 12, background: 'rgba(2,12,24,0.72)', border: '1px solid rgba(0,212,255,0.16)', backdropFilter: 'blur(10px)' }}>
+          <div style={{ position: 'absolute', top: 14, left: 14, maxWidth: 280, padding: '12px 14px', borderRadius: 8, background: 'rgba(2,12,24,0.72)', border: '1px solid rgba(0,212,255,0.16)', backdropFilter: 'blur(10px)' }}>
             <div style={{ fontSize: 9, letterSpacing: 1.4, color: '#00ffcc', marginBottom: 6, fontFamily: 'Orbitron, monospace' }}>
               WORLD OVERLAY
             </div>
@@ -580,7 +588,7 @@ export default function PageGlobe() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
-          <div style={{ padding: 14, borderRadius: 14, background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(0,212,255,0.12)' }}>
+          <div style={{ padding: 14, borderRadius: 8, background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(0,212,255,0.12)' }}>
             <div style={{ fontSize: 9, letterSpacing: 1.4, color: '#00ffcc', marginBottom: 10, fontFamily: 'Orbitron, monospace' }}>
               REGION FILTER
             </div>
@@ -596,7 +604,7 @@ export default function PageGlobe() {
             </div>
           </div>
 
-          <div style={{ padding: 16, borderRadius: 14, background: 'rgba(0,212,255,0.06)', border: '1px solid rgba(0,212,255,0.22)', backdropFilter: 'blur(12px)' }}>
+          <div style={{ padding: 16, borderRadius: 8, background: 'rgba(0,212,255,0.06)', border: '1px solid rgba(0,212,255,0.22)', backdropFilter: 'blur(12px)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div>
                 <div style={{ fontSize: 9, letterSpacing: 1.3, color: '#00ffcc', fontFamily: 'Orbitron, monospace', marginBottom: 5 }}>
@@ -607,8 +615,8 @@ export default function PageGlobe() {
                 </div>
               </div>
               {selectedCity && (
-                <button onClick={() => setSelectedCity(null)} style={{ border: 'none', background: 'transparent', color: 'rgba(224,244,255,0.5)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>
-                  x
+                <button onClick={() => setSelectedCity(null)} aria-label="Clear selected city" style={{ border: 'none', background: 'transparent', color: 'rgba(224,244,255,0.6)', cursor: 'pointer', fontSize: 20, lineHeight: 1 }}>
+                  ×
                 </button>
               )}
             </div>
@@ -624,14 +632,14 @@ export default function PageGlobe() {
                     ['RENEWABLE', `${focusedCity.renewableShare.toFixed(0)}%`],
                     ['HOUSEHOLDS', focusedCity.households.toLocaleString('en-US')],
                   ].map(([label, value]) => (
-                    <div key={label} style={{ padding: '10px 11px', borderRadius: 10, background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.04)' }}>
+                    <div key={label} style={{ padding: '10px 11px', borderRadius: 6, background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.04)' }}>
                       <div style={{ fontSize: 8, color: 'rgba(224,244,255,0.42)', letterSpacing: 1.1, marginBottom: 4 }}>{label}</div>
                       <div style={{ fontFamily: 'Orbitron, monospace', fontSize: 12, color: '#00d4ff', fontWeight: 700 }}>{value}</div>
                     </div>
                   ))}
                 </div>
 
-                <div style={{ display: 'inline-block', marginTop: 12, padding: '5px 10px', borderRadius: 999, background: `${getStressColor(focusedCity.stress)}22`, border: `1px solid ${getStressColor(focusedCity.stress)}55`, color: getStressColor(focusedCity.stress), fontSize: 10, fontWeight: 700, letterSpacing: 1 }}>
+                <div style={{ display: 'inline-block', marginTop: 12, padding: '5px 10px', borderRadius: 4, background: `${getStressColor(focusedCity.stress)}22`, border: `1px solid ${getStressColor(focusedCity.stress)}55`, color: getStressColor(focusedCity.stress), fontSize: 10, fontWeight: 700, letterSpacing: 1 }}>
                   GRID STRESS: {focusedCity.stress.toUpperCase()}
                 </div>
 
@@ -646,7 +654,7 @@ export default function PageGlobe() {
                         <span>{label}</span>
                         <span>{typeof value === 'number' ? value.toFixed(0) : value}%</span>
                       </div>
-                      <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+                      <div style={{ height: 6, borderRadius: 3, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
                         <div style={{ width: `${clamp(value, 0, 100)}%`, height: '100%', background: color, boxShadow: `0 0 12px ${color}77` }} />
                       </div>
                     </div>
@@ -657,19 +665,19 @@ export default function PageGlobe() {
                   <div style={{ fontSize: 9, letterSpacing: 1.2, color: 'rgba(224,244,255,0.4)', fontFamily: 'Orbitron, monospace' }}>DRILLDOWN</div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button
-                      onClick={() => { setPage('analytics'); navigate(`/analytics?city=${focusedCity.id}`) }}
+                      onClick={() => { setFocusedCityId(focusedCity.id); setPage('analytics') }}
                       style={{ padding: '8px', borderRadius: 6, border: '1px solid rgba(0,212,255,0.2)', background: 'rgba(0,212,255,0.1)', color: '#00d4ff', cursor: 'pointer', fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}
                     >
                       Analytics
                     </button>
                     <button
-                      onClick={() => { setPage('stress'); navigate(`/stress?city=${focusedCity.id}`) }}
+                      onClick={() => { setFocusedCityId(focusedCity.id); setPage('stress') }}
                       style={{ padding: '8px', borderRadius: 6, border: '1px solid rgba(255,170,0,0.2)', background: 'rgba(255,170,0,0.1)', color: '#ffaa00', cursor: 'pointer', fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}
                     >
                       Alerts
                     </button>
                     <button
-                      onClick={() => { setPage('city'); navigate(`/city?city=${focusedCity.id}`) }}
+                      onClick={() => { setFocusedCityId(focusedCity.id); setPage('city') }}
                       style={{ gridColumn: 'span 2', padding: '8px', borderRadius: 6, border: '1px solid rgba(0,255,153,0.2)', background: 'rgba(0,255,153,0.1)', color: '#00ff99', cursor: 'pointer', fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase' }}
                     >
                       City Dashboard
@@ -680,7 +688,7 @@ export default function PageGlobe() {
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRadius: 14, overflow: 'hidden', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,212,255,0.12)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRadius: 8, overflow: 'hidden', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,212,255,0.12)' }}>
             <div style={{ padding: '12px 14px', borderBottom: '1px solid rgba(0,212,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontSize: 9, letterSpacing: 1.4, color: '#00ffcc', fontFamily: 'Orbitron, monospace' }}>
                 CITY HOTSPOTS
@@ -688,7 +696,7 @@ export default function PageGlobe() {
               <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.46)' }}>{metric.label.toUpperCase()} SORT</div>
             </div>
 
-            <div style={{ overflowY: 'auto', maxHeight: 430 }}>
+            <div style={{ overflowY: 'auto', maxHeight: 360 }}>
               {sortedCities.map((city) => {
                 const color = getMetricColor(metricMode, city)
                 const width = clamp(metric.ratio(city, metricMax) * 100, 8, 100)
@@ -697,6 +705,7 @@ export default function PageGlobe() {
                   <button
                     key={city.id}
                     onClick={() => setSelectedCity((current) => (current === city.id ? null : city.id))}
+                    aria-pressed={selected}
                     style={{
                       width: '100%',
                       textAlign: 'left',
@@ -715,8 +724,8 @@ export default function PageGlobe() {
                       <span>{city.region}</span>
                       <span>{city.trendPct >= 0 ? '+' : ''}{city.trendPct.toFixed(1)}% trend</span>
                     </div>
-                    <div style={{ height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
-                      <div style={{ width: `${width}%`, height: '100%', borderRadius: 999, background: color, boxShadow: `0 0 12px ${color}66` }} />
+                    <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.06)', overflow: 'hidden' }}>
+                      <div style={{ width: `${width}%`, height: '100%', borderRadius: 2, background: color, boxShadow: `0 0 12px ${color}66` }} />
                     </div>
                   </button>
                 )
@@ -733,7 +742,7 @@ export default function PageGlobe() {
           { label: 'BEST STABILITY CITY', value: bestStability?.name?.toUpperCase?.() || 'N/A', color: '#00ff99' },
           { label: 'LOWEST CARBON CITY', value: lowestCarbon?.name?.toUpperCase?.() || 'N/A', color: '#ffaa00' },
         ].map(({ label, value, color }) => (
-          <div key={label} style={{ padding: '14px 16px', borderRadius: 14, textAlign: 'center', background: 'rgba(0,0,0,0.34)', border: '1px solid rgba(0,212,255,0.12)' }}>
+          <div key={label} style={{ padding: '14px 16px', borderRadius: 8, textAlign: 'center', background: 'rgba(0,0,0,0.34)', border: '1px solid rgba(0,212,255,0.12)' }}>
             <div style={{ fontSize: 8, color: 'rgba(224,244,255,0.35)', letterSpacing: 1.5, marginBottom: 6 }}>{label}</div>
             <div style={{ fontFamily: 'Orbitron, monospace', fontSize: 15, fontWeight: 700, color, textShadow: `0 0 14px ${color}44` }}>{value}</div>
           </div>

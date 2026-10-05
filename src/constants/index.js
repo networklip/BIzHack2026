@@ -122,7 +122,7 @@ export const FONT = {
 export const PAGES = ['hero','city','analytics','heatmap','comparison','detail','efficiency','stress','globe','leaderboard','challenges']
 
 export const PAGE_LABELS = {
-  hero:        'Hero',
+  hero:        'Home',
   city:        'City Dashboard',
   analytics:   'Analytics',
   heatmap:     'Heatmap',

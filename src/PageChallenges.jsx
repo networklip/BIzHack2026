@@ -97,12 +97,26 @@ const CHALLENGES = [
 ]
 
 const LIVE_EVENTS = [
-  { icon:'✅', msg:'HH-12 completed Zero Anomaly Week goal!', time:'2m ago', color:'#00ff88' },
-  { icon:'⚡', msg:'HH-07 is now leading Efficiency Sprint', time:'5m ago', color:'#ffd700' },
-  { icon:'🔴', msg:'HH-06 had an anomaly — Peak streak reset', time:'12m ago', color:'#ff4444' },
-  { icon:'🏆', msg:'Zone West is 78% toward Carbon Crunch!', time:'18m ago', color:'#00cc44' },
-  { icon:'🚀', msg:'HH-14 moved up to rank 4 on Off-Peak!', time:'25m ago', color:'#00d4ff' },
-  { icon:'⚠️', msg:'HH-01 behind on Peak Hour Pledge (9%/15%)', time:'31m ago', color:'#ffaa00' },
+  { icon:'✅', msg:'HH-12 completed Zero Anomaly Week goal!', ts: now - 2 * 60000, color:'#00ff88' },
+  { icon:'⚡', msg:'HH-07 is now leading Efficiency Sprint', ts: now - 5 * 60000, color:'#ffd700' },
+  { icon:'🔴', msg:'HH-06 had an anomaly — Peak streak reset', ts: now - 12 * 60000, color:'#ff4444' },
+  { icon:'🏆', msg:'Zone West is 78% toward Carbon Crunch!', ts: now - 18 * 60000, color:'#00cc44' },
+  { icon:'🚀', msg:'HH-14 moved up to rank 4 on Off-Peak!', ts: now - 25 * 60000, color:'#00d4ff' },
+  { icon:'⚠️', msg:'HH-01 behind on Peak Hour Pledge (9%/15%)', ts: now - 31 * 60000, color:'#ffaa00' },
+]
+
+function timeAgo(ts) {
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (s < 45) return 'just now'
+  if (s < 3600) return `${Math.round(s / 60)}m ago`
+  return `${Math.round(s / 3600)}h ago`
+}
+
+const SIM_EVENTS = [
+  (hh) => ({ icon: '⚡', msg: `${hh} cut evening peak usage by ${6 + Math.floor(Math.random() * 8)}%`, color: '#8855ff' }),
+  (hh) => ({ icon: '📈', msg: `${hh} efficiency score ticked up to ${70 + Math.floor(Math.random() * 20)}`, color: '#ffd700' }),
+  () => ({ icon: '🌿', msg: `Zone West CO₂ reduction: ${39 + Math.floor(Math.random() * 6)}kg so far`, color: '#00cc44' }),
+  (hh) => ({ icon: '🛡️', msg: `${hh} extended its zero-anomaly streak`, color: '#44ff88' }),
 ]
 
 function useCountdown(endsAt) {
@@ -117,17 +131,23 @@ function useCountdown(endsAt) {
   return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
 }
 
-function ChallengeCard({ challenge, isActive, onClick }) {
+function ChallengeCard({ challenge, isActive, onClick, joined }) {
   const countdown = useCountdown(challenge.endsAt)
   const pct = challenge.overallPct
+  const expired = countdown === '00:00:00'
 
   return (
     <div
       onClick={onClick}
+      tabIndex={0}
+      role="button"
+      aria-label={`${challenge.name} — ${pct}% complete${expired ? ', expired' : ''}${joined ? ', joined' : ''}`}
+      aria-pressed={isActive}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } }}
       style={{
         background: isActive ? `${challenge.rewardColor}0e` : 'rgba(0,0,0,0.25)',
         border: `1px solid ${isActive ? challenge.rewardColor + '55' : 'rgba(0,212,255,0.15)'}`,
-        borderRadius: 10, padding: '14px 16px', cursor: 'pointer',
+        borderRadius: 8, padding: '14px 16px', cursor: 'pointer',
         transition: 'all 0.25s', marginBottom: 8,
         boxShadow: isActive ? `0 0 20px ${challenge.rewardColor}22` : 'none',
       }}
@@ -139,14 +159,15 @@ function ChallengeCard({ challenge, isActive, onClick }) {
           <div style={{ fontSize: 20, marginBottom: 4 }}>{challenge.icon}</div>
           <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 11, fontWeight: 700, color: isActive ? challenge.rewardColor : '#00d4ff' }}>
             {challenge.name}
+            {joined && <span style={{ marginLeft: 8, fontSize: 8, padding: '1px 6px', borderRadius: 3, border: `1px solid ${challenge.rewardColor}`, color: challenge.rewardColor, verticalAlign: 'middle' }}>JOINED</span>}
           </div>
-          <div style={{ fontSize: 9, color: 'rgba(224,244,255,0.45)', marginTop: 2 }}>{challenge.desc}</div>
+          <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.55)', marginTop: 2 }}>{challenge.desc}</div>
         </div>
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
-          <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 14, fontWeight: 700, color: countdown === '00:00:00' ? '#ff4444' : '#00ffcc' }}>
-            {countdown}
+          <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 14, fontWeight: 700, color: expired ? '#ff4444' : '#00ffcc' }}>
+            {expired ? 'ENDED' : countdown}
           </div>
-          <div style={{ fontSize: 8, color: 'rgba(224,244,255,0.3)', letterSpacing: 1 }}>REMAINING</div>
+          <div style={{ fontSize: 8, color: 'rgba(224,244,255,0.3)', letterSpacing: 1 }}>{expired ? 'CHALLENGE CLOSED' : 'REMAINING'}</div>
         </div>
       </div>
       <div style={{ marginTop: 10, height: 4, background: 'rgba(255,255,255,0.08)', borderRadius: 2, overflow: 'hidden' }}>
@@ -248,45 +269,66 @@ function CollectiveRing({ challenge }) {
 
   return (
     <canvas ref={canvasRef} width={240} height={240}
-      style={{ display: 'block', margin: '0 auto' }} />
+      role="img" aria-label={`Collective progress ring — ${challenge.overallPct}% complete`}
+      style={{ display: 'block', margin: '0 auto', maxWidth: '100%', height: 'auto' }} />
   )
 }
 
 export default function PageChallenges() {
-  const liveReadings = useGridStore(s => s.liveReadings)
+  const challengeEvents = useGridStore(s => s.challengeEvents)
+  const joinedChallenges = useGridStore(s => s.joinedChallenges)
+  const toggleChallenge = useGridStore(s => s.toggleChallenge)
+  const openHousehold = useGridStore(s => s.openHousehold)
   const [activeChallenge, setActiveChallenge] = useState(CHALLENGES[0])
   const [carouselIdx, setCarouselIdx] = useState(0)
+  const [carouselPaused, setCarouselPaused] = useState(false)
   const [liveEvents, setLiveEvents] = useState(LIVE_EVENTS)
   const [activeTab, setActiveTab] = useState('active') // active | history
+  const [, forceTick] = useState(0)
 
-  // Auto-advance carousel
+  // Auto-advance carousel (pauses on hover/focus or once the user picks a challenge)
   useEffect(() => {
-    const t = setInterval(() => setCarouselIdx(i => (i + 1) % CHALLENGES.length), 5000)
+    if (carouselPaused) return
+    const t = setInterval(() => setCarouselIdx(i => (i + 1) % CHALLENGES.length), 6000)
     return () => clearInterval(t)
+  }, [carouselPaused])
+
+  // Simulated participant activity — a stable interval, independent of the meter feed.
+  useEffect(() => {
+    const participants = [...new Set(CHALLENGES.flatMap(c => c.participants))]
+    const t = setInterval(() => {
+      if (document.hidden) return
+      const hh = participants[Math.floor(Math.random() * participants.length)]
+      const ev = SIM_EVENTS[Math.floor(Math.random() * SIM_EVENTS.length)](hh)
+      setLiveEvents(evs => [{ ...ev, ts: Date.now() }, ...evs.slice(0, 11)])
+    }, 15000)
+    const tick = setInterval(() => forceTick(n => n + 1), 30000) // refresh "x ago" labels
+    return () => { clearInterval(t); clearInterval(tick) }
   }, [])
 
-  // Simulate live events from WS
-  useEffect(() => {
-    if (!liveReadings) return
-    const msgs = [
-      { icon:'⚡', msg:'HH-08 reduced peak usage by 9%', time:'just now', color:'#8855ff' },
-      { icon:'📈', msg:'HH-04 efficiency score improved to 83', time:'just now', color:'#ffd700' },
-      { icon:'🌿', msg:'Zone West CO₂ reduction: 41kg so far', time:'just now', color:'#00cc44' },
-    ]
-    const t = setInterval(() => {
-      setLiveEvents(ev => [{ ...msgs[Math.floor(Math.random() * msgs.length)], time:'just now' }, ...ev.slice(0, 8)])
-    }, 18000)
-    return () => clearInterval(t)
-  }, [liveReadings])
+  // Real challenge_update events from the backend, when one is connected.
+  const feed = [
+    ...challengeEvents.map(ev => ({ icon: ev.type === 'challenge_completed' ? '🏆' : '⚡', msg: ev.message || 'Challenge update', ts: Date.parse(ev.timestamp) || Date.now(), color: '#00ffcc', live: true })),
+    ...liveEvents,
+  ].sort((a, b) => b.ts - a.ts).slice(0, 12)
+  const isJoined = (id) => joinedChallenges.includes(id)
+
+  function selectChallenge(c, idx) {
+    setActiveChallenge(c)
+    if (idx !== undefined) setCarouselIdx(idx)
+    setCarouselPaused(true)
+  }
+
 
   const carouselChallenge = CHALLENGES[carouselIdx]
   const CarouselCountdown = useCountdown(carouselChallenge.endsAt)
 
+  const weeksAgo = (w) => new Date(now - w * 7 * 24 * 3600 * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
   const HISTORY = [
-    { name:'Peak Hour Pledge', winner:'HH-12 Iyer Apartment', date:'Mar 10, 2026', prize:'"Peak Shifter" badge' },
-    { name:'Efficiency Sprint', winner:'HH-07 Reddy Bungalow', date:'Mar 5, 2026', prize:'"Efficiency King" badge' },
-    { name:'Carbon Crunch', winner:'Zone West', date:'Feb 28, 2026', prize:'"Carbon Cutter" badge (zone)' },
-    { name:'Zero Anomaly Week', winner:'HH-04 Sharma Villa', date:'Feb 21, 2026', prize:'"Anomaly Free" badge' },
+    { name:'Peak Hour Pledge', winner:'HH-12 Iyer Apartment', date: weeksAgo(1), prize:'"Peak Shifter" badge' },
+    { name:'Efficiency Sprint', winner:'HH-07 Reddy Bungalow', date: weeksAgo(2), prize:'"Efficiency King" badge' },
+    { name:'Carbon Crunch', winner:'Zone West', date: weeksAgo(3), prize:'"Carbon Cutter" badge (zone)' },
+    { name:'Zero Anomaly Week', winner:'HH-04 Sharma Villa', date: weeksAgo(4), prize:'"Anomaly Free" badge' },
   ]
 
   return (
@@ -296,17 +338,17 @@ export default function PageChallenges() {
         <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 18, fontWeight: 900, color: '#00ffcc', letterSpacing: 2 }}>
           🎯 ENERGY CHALLENGES
         </div>
-        <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.4)', letterSpacing: 1 }}>LIVE COMPETITIONS · 5 ACTIVE · WIN BADGES</div>
+        <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.4)', letterSpacing: 1 }}>LIVE COMPETITIONS · {CHALLENGES.length} ACTIVE · {joinedChallenges.length} JOINED</div>
       </div>
 
       {/* Hero Carousel Banner */}
       <div style={{
         background: `linear-gradient(135deg, ${carouselChallenge.rewardColor}10, rgba(0,0,0,0.4))`,
         border: `1px solid ${carouselChallenge.rewardColor}44`,
-        borderRadius: 14, padding: 24, marginBottom: 20, textAlign: 'center',
+        borderRadius: 8, padding: 24, marginBottom: 20, textAlign: 'center',
         position: 'relative', overflow: 'hidden', minHeight: 180,
         transition: 'background 0.5s, border-color 0.5s',
-      }}>
+      }} onMouseEnter={() => setCarouselPaused(true)} onFocus={() => setCarouselPaused(true)} aria-roledescription="carousel" aria-label="Featured challenges">
         {/* Rotating glow */}
         <div style={{
           position: 'absolute', top: -60, right: -60, width: 200, height: 200,
@@ -323,8 +365,8 @@ export default function PageChallenges() {
         <div style={{ fontSize: 12, color: 'rgba(224,244,255,0.6)', marginBottom: 16 }}>{carouselChallenge.desc}</div>
 
         {/* Countdown */}
-        <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 32, fontWeight: 900, color: '#00ffcc', letterSpacing: 4, marginBottom: 16 }}>
-          {CarouselCountdown}
+        <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 32, fontWeight: 900, color: CarouselCountdown === '00:00:00' ? '#ff4444' : '#00ffcc', letterSpacing: 4, marginBottom: 16 }}>
+          {CarouselCountdown === '00:00:00' ? 'CHALLENGE ENDED' : CarouselCountdown}
         </div>
 
         {/* Progress */}
@@ -343,14 +385,24 @@ export default function PageChallenges() {
           </div>
         </div>
 
+        <button
+          onClick={() => toggleChallenge(carouselChallenge.id)}
+          aria-pressed={isJoined(carouselChallenge.id)}
+          style={{ marginBottom: 14, padding: '8px 18px', borderRadius: 4, cursor: 'pointer', fontFamily: 'Orbitron,monospace', fontSize: 10, fontWeight: 700, letterSpacing: 1, border: `1px solid ${carouselChallenge.rewardColor}`, background: isJoined(carouselChallenge.id) ? `${carouselChallenge.rewardColor}33` : 'transparent', color: carouselChallenge.rewardColor }}
+        >
+          {isJoined(carouselChallenge.id) ? '✓ JOINED — LEAVE' : '+ JOIN CHALLENGE'}
+        </button>
+
         {/* Carousel dots */}
         <div style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
           {CHALLENGES.map((_, i) => (
             <button
               key={i}
-              onClick={() => { setCarouselIdx(i); setActiveChallenge(CHALLENGES[i]) }}
+              onClick={() => selectChallenge(CHALLENGES[i], i)}
+              aria-label={`Show ${CHALLENGES[i].name}`}
+              aria-current={i === carouselIdx ? 'true' : undefined}
               style={{
-                width: 8, height: 8, borderRadius: '50%', border: 'none', cursor: 'pointer',
+                width: 10, height: 10, borderRadius: '50%', border: 'none', cursor: 'pointer', padding: 0,
                 background: i === carouselIdx ? CHALLENGES[i].rewardColor : 'rgba(255,255,255,0.2)',
                 transition: 'all 0.3s',
               }}
@@ -374,7 +426,7 @@ export default function PageChallenges() {
       </div>
 
       {activeTab === 'active' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 16, alignItems: 'start' }}>
+        <div className="challenges-active-layout" style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 16, alignItems: 'start' }}>
           {/* Left: Challenge list + Detail */}
           <div>
             <div style={{ marginBottom: 16 }}>
@@ -383,7 +435,8 @@ export default function PageChallenges() {
                   key={c.id}
                   challenge={c}
                   isActive={activeChallenge.id === c.id}
-                  onClick={() => setActiveChallenge(c)}
+                  joined={isJoined(c.id)}
+                  onClick={() => selectChallenge(c, CHALLENGES.indexOf(c))}
                 />
               ))}
             </div>
@@ -392,14 +445,19 @@ export default function PageChallenges() {
             <div style={{
               background: `${activeChallenge.rewardColor}08`,
               border: `1px solid ${activeChallenge.rewardColor}33`,
-              borderRadius: 12, overflow: 'hidden',
+              borderRadius: 8, overflow: 'hidden',
               animation: 'fadeIn 0.3s ease',
             }}>
               <div style={{
                 padding: '12px 16px', borderBottom: `1px solid ${activeChallenge.rewardColor}22`,
                 fontFamily: 'Orbitron,monospace', fontSize: 11, color: activeChallenge.rewardColor, fontWeight: 700,
               }}>
-                {activeChallenge.icon} {activeChallenge.name} — PARTICIPANT LEADERBOARD
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>{activeChallenge.icon} {activeChallenge.name} — PARTICIPANT LEADERBOARD</span>
+                  <button onClick={() => toggleChallenge(activeChallenge.id)} aria-pressed={isJoined(activeChallenge.id)} style={{ fontSize: 9, fontWeight: 700, padding: '4px 10px', borderRadius: 4, cursor: 'pointer', border: `1px solid ${activeChallenge.rewardColor}`, background: isJoined(activeChallenge.id) ? `${activeChallenge.rewardColor}33` : 'transparent', color: activeChallenge.rewardColor }}>
+                    {isJoined(activeChallenge.id) ? '✓ Joined' : '+ Join'}
+                  </button>
+                </span>
               </div>
 
               {/* Collective ring for zone challenges */}
@@ -416,6 +474,7 @@ export default function PageChallenges() {
                 {activeChallenge.progress.map((p, i) => {
                   const hh = HOUSEHOLDS.find(h => h.id === p.hh)
                   const pct = Math.min((p.val / p.target) * 100, 100)
+                  const unit = activeChallenge.id === 2 ? 'd' : activeChallenge.id === 4 ? '' : '%'
                   return (
                     <div key={p.hh} style={{ padding: '8px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
@@ -423,7 +482,7 @@ export default function PageChallenges() {
                           <span style={{ fontSize: 12, width: 20, color: 'rgba(224,244,255,0.3)', fontFamily: 'Orbitron,monospace' }}>#{i + 1}</span>
                           <span style={{ fontSize: 11, color: p.done ? '#00ff88' : 'rgba(224,244,255,0.8)' }}>{hh?.name || p.hh}</span>
                         </div>
-                        <div style={{ display: 'flex', align: 'center', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                           <span style={{
                             fontSize: 9, padding: '2px 6px', borderRadius: 3, fontWeight: 700,
                             background: p.done ? 'rgba(0,255,136,0.15)' : 'rgba(255,170,0,0.12)',
@@ -433,7 +492,7 @@ export default function PageChallenges() {
                             {p.done ? '✅ Done' : '⚠️ Behind'}
                           </span>
                           <span style={{ fontFamily: 'Orbitron,monospace', fontSize: 10, color: activeChallenge.rewardColor }}>
-                            {p.val}{activeChallenge.id === 2 ? 'd' : activeChallenge.id === 5 ? '%' : activeChallenge.id === 4 ? '' : '%'} / {p.target}{activeChallenge.id === 2 ? 'd' : activeChallenge.id === 5 ? '%' : activeChallenge.id === 4 ? '' : '%'}
+                            {p.val}{unit} / {p.target}{unit}
                           </span>
                         </div>
                       </div>
@@ -457,13 +516,13 @@ export default function PageChallenges() {
 
           {/* Right: Live Progress Feed */}
           <div>
-            <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,212,255,0.15)', borderRadius: 10, overflow: 'hidden' }}>
+            <div style={{ background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(0,212,255,0.15)', borderRadius: 8, overflow: 'hidden' }}>
               <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(0,212,255,0.1)', fontFamily: 'Orbitron,monospace', fontSize: 9, letterSpacing: 1.5, color: '#00ffcc' }}>
                 ⚡ LIVE CHALLENGE FEED
               </div>
-              <div style={{ maxHeight: 480, overflowY: 'auto' }}>
-                {liveEvents.map((ev, i) => (
-                  <div key={i} style={{
+              <div style={{ maxHeight: 480, overflowY: 'auto' }} aria-live="polite">
+                {feed.map((ev, i) => (
+                  <div key={`${ev.ts}-${i}`} style={{
                     display: 'flex', gap: 10, padding: '10px 14px',
                     borderBottom: '1px solid rgba(0,212,255,0.05)',
                     animation: i === 0 ? 'slideInRight 0.4s ease' : undefined,
@@ -472,7 +531,7 @@ export default function PageChallenges() {
                     <div style={{ fontSize: 16, flexShrink: 0 }}>{ev.icon}</div>
                     <div>
                       <div style={{ fontSize: 11, color: ev.color, fontWeight: 500, lineHeight: 1.3 }}>{ev.msg}</div>
-                      <div style={{ fontSize: 9, color: 'rgba(224,244,255,0.3)', marginTop: 2 }}>{ev.time}</div>
+                      <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.45)', marginTop: 2 }}>{timeAgo(ev.ts)}{ev.live ? ' · live' : ''}</div>
                     </div>
                   </div>
                 ))}
@@ -511,6 +570,9 @@ export default function PageChallenges() {
       <style>{`
         @keyframes fadeIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
         @keyframes slideInRight { from{opacity:0;transform:translateX(16px)} to{opacity:1;transform:translateX(0)} }
+        @media (max-width: 900px) {
+          .challenges-active-layout { grid-template-columns: minmax(0, 1fr) !important; }
+        }
       `}</style>
     </div>
   )

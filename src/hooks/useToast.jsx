@@ -66,7 +66,7 @@ export function ToastContainer() {
             fontFamily: 'Inter, sans-serif',
             fontWeight: 500,
             backdropFilter: 'blur(12px)',
-            boxShadow: `0 4px 20px rgba(0,0,0,0.4)`,
+            boxShadow: `0 4px 20px rgba(2,10,20,0.4), 0 0 16px ${s.border}22`,
             maxWidth: 320,
             display: 'flex',
             alignItems: 'center',

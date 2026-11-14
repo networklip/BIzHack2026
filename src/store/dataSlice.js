@@ -1,6 +1,6 @@
 import { mergeSettings } from './uiSlice'
 
-export const DEFAULT_KPIS = { total_kwh: 847.3, active_alerts: 7, avg_efficiency: 58.4, grid_stress: 68, carbon_kg: 694 }
+import { DEFAULT_KPIS } from '../utils/normalize'
 
 export function mergeKpis(kpis) {
   const source = kpis && typeof kpis === 'object' ? kpis : {}
@@ -36,7 +36,6 @@ export const createDataSlice = (set, get) => ({
   // or the on-device simulator takes over ('simulated') — the UI labels these honestly.
   liveReadings: {},
   gridPulse: null,
-  wsConnected: false,
   dataSource: 'connecting',
   lastWsUpdate: null,
 
@@ -53,13 +52,8 @@ export const createDataSlice = (set, get) => ({
       kpis: { ...s.kpis, total_kwh: Math.round(pulse.total_kwh_now * 10) / 10, grid_stress: Math.round(pulse.grid_stress_pct * 10) / 10 },
     })),
 
-  setWsConnected: (v) => set({ wsConnected: v }),
-  setDataSource: (source) => set({ dataSource: source, wsConnected: source !== 'connecting' }),
+  setDataSource: (source) => set({ dataSource: source }),
 
-  getLiveKwh: (hhId) => {
-    const r = get().liveReadings[hhId]
-    return r?.length ? r[r.length - 1].kwh : null
-  },
 
   // Challenge Events
   challengeEvents: [],

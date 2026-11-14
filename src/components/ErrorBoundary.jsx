@@ -130,38 +130,6 @@ export function Skeleton({ h = 120, w = '100%', radius = 8 }) {
 }
 
 // ── 3D Loading State ────────────────────────────────────────────────────────
-export function ThreeDLoading({ label = 'Initializing 3D Engine' }) {
-  return (
-    <div role="status" aria-live="polite" style={{
-      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      height: '100%', minHeight: 200, gap: 12,
-    }}>
-      <div style={{ position: 'relative', width: 48, height: 48 }}>
-        <div style={{
-          position: 'absolute', inset: 0, borderRadius: '50%',
-          border: `2px solid transparent`, borderTopColor: COLORS.primary,
-          animation: 'spin 1s linear infinite',
-        }} />
-        <div style={{
-          position: 'absolute', inset: 6, borderRadius: '50%',
-          border: `2px solid transparent`, borderTopColor: COLORS.secondary,
-          animation: 'spin 0.7s linear infinite reverse',
-        }} />
-      </div>
-      <div style={{ fontFamily: 'Orbitron, monospace', fontSize: 10, color: COLORS.textMuted, letterSpacing: 1 }}>
-        {label}...
-      </div>
-      <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
-        @keyframes skeletonShimmer {
-          0%, 100% { background-position: 0% 0; }
-          50%       { background-position: 100% 0; }
-        }
-      `}</style>
-    </div>
-  )
-}
-
 // ── Empty State ─────────────────────────────────────────────────────────────
 export function EmptyState({ icon = '📭', title = 'No data found', message = 'Try adjusting your filters', onClear, clearLabel = 'Clear Filters' }) {
   return (

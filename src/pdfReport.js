@@ -6,11 +6,10 @@
 
 import { HOUSEHOLDS } from './data/households'
 import { TARIFF_RATES } from './constants'
-import { monthlyBill, cheapestTariff, getHourly } from './utils/gridMath'
+import { sr, monthlyBill, cheapestTariff, getHourly } from './utils/gridMath'
 import { askClaude } from './utils/aiClient'
 import { useGridStore } from './store'
 
-function sr(s, i) { return Math.abs(Math.sin(s*9301+i*49297+233995))*0.5+0.5 }
 
 async function fetchAISummary(hhIdx, avgComparison) {
   const hh = HOUSEHOLDS[hhIdx]

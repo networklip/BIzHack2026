@@ -23,7 +23,22 @@ function markUnavailable() {
   listeners.forEach((fn) => fn(false))
 }
 
+let probe = null
+/** One GET per session: `{ available }` from the proxy, or HTML/404 from a static host. */
+export function probeAIBackend() {
+  if (!probe) {
+    probe = fetch('/api/claude', { method: 'GET', headers: { Accept: 'application/json' } })
+      .then(async (res) => {
+        const json = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : null
+        if (!res.ok || !json?.available) markUnavailable()
+      })
+      .catch(() => markUnavailable())
+  }
+  return probe
+}
+
 export async function askClaude({ system, messages, purpose = 'chat', timeoutMs = 20000 }) {
+  await probeAIBackend()
   if (backendUnavailable) throw new Error('AI backend unavailable')
 
   const controller = new AbortController()

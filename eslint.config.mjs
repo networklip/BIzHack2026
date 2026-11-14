@@ -30,11 +30,15 @@ export default [
     },
   },
   {
-    files: ['src/**/*.test.js', 'tests/**/*.{js,mjs}'],
+    files: ['src/**/*.test.js'],
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['api/**/*.js', 'vite.config.js', 'playwright.config.mjs', 'tailwind.config.js', 'postcss.config.js', 'scripts/**/*.js'],
+    files: ['tests/**/*.js'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser }, sourceType: 'commonjs' },
+  },
+  {
+    files: ['api/**/*.js', 'vite.config.js', 'playwright.config.js', 'tailwind.config.js', 'postcss.config.js', 'scripts/**/*.js'],
     languageOptions: { globals: { ...globals.node }, sourceType: 'module' },
   },
   {

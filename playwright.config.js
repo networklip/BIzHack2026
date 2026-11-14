@@ -8,7 +8,7 @@ const channel = process.env.PW_CHANNEL || (process.platform === 'win32' ? 'msedg
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  testMatch: /.*\.spec\.mjs$/,
+  testMatch: /.*\.spec\.js$/,
   timeout: 60_000,
   fullyParallel: false,
   workers: 1,

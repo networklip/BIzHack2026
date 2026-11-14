@@ -67,59 +67,12 @@ export const API_URL = (typeof import.meta !== 'undefined' && import.meta.env?.V
 export const WS_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_WS_URL)
   || API_URL.replace(/^https/, 'wss').replace(/^http/, 'ws') + '/ws/live'
 
-// ── Animation Timings (ms) ──────────────────────────────────────────────────
-export const ANIM = {
-  fast:    150,
-  normal:  300,
-  slow:    600,
-  spring:  400,
-}
-
-// ── Particle Caps ───────────────────────────────────────────────────────────
-export const PARTICLE_CAPS = {
-  ambient:    50,
-  arcPerCity: 50,
-  confetti:   30,
-  hero:       200,
-}
-
-// ── React Query Stale Times (ms) ────────────────────────────────────────────
-export const STALE_TIMES = {
-  live:       0,
-  hourly:     30_000,
-  daily:      60_000,
-  households: 300_000,
-  models:     60_000,
-}
-
 // ── WebSocket Reconnect ─────────────────────────────────────────────────────
 export const WS_RECONNECT = {
   initialDelay: 1000,
   maxDelay:     30_000,
   multiplier:   2,
 }
-
-// ── Spacing Scale (px) ─────────────────────────────────────────────────────
-export const SPACE = {
-  xs:   4,
-  sm:   8,
-  md:   12,
-  base: 16,
-  lg:   24,
-  xl:   32,
-  xxl:  48,
-  xxxl: 64,
-}
-
-// ── Typography ──────────────────────────────────────────────────────────────
-export const FONT = {
-  mono:    'Orbitron, monospace',
-  body:    'Inter, sans-serif',
-  display: 'Orbitron, monospace',
-}
-
-// ── Page Names ──────────────────────────────────────────────────────────────
-export const PAGES = ['hero','city','analytics','heatmap','comparison','detail','efficiency','stress','globe','leaderboard','challenges']
 
 export const PAGE_LABELS = {
   hero:        'Home',

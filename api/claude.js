@@ -41,8 +41,14 @@ function validate(body) {
 }
 
 module.exports = async function handler(req, res) {
+  // Health probe: the client asks once whether Claude is configured, so it never fires a
+  // request that can only fail (which would also log a console error).
+  if (req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store')
+    return res.status(200).json({ available: Boolean(process.env.CLAUDE_API_KEY) })
+  }
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST')
+    res.setHeader('Allow', 'GET, POST')
     return res.status(405).json({ error: 'Method not allowed' })
   }
 

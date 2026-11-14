@@ -5,7 +5,7 @@ export function sr(s, i) {
   return Math.abs(Math.sin(s * 9301 + i * 49297 + 233995)) * 0.5 + 0.5
 }
 
-export function getHourly(idx, h) {
+function modelHourly(idx, h) {
   const hh = HH[idx]
   let b
   if (hh.type === 'Industrial') b = 9 + Math.sin(h * 0.5) * 2 + (h === 6 || h === 14 || h === 22 ? 3 : 0)
@@ -13,6 +13,15 @@ export function getHourly(idx, h) {
   else b = 1 <= h && h <= 5 ? 0.3 + sr(idx, h) * 0.5 : 7 <= h && h <= 9 ? 2.5 + sr(idx, h) * 1.5 : 12 <= h && h <= 14 ? 1.5 + sr(idx, h) : 18 <= h && h <= 22 ? 3 + sr(idx, h) * 2.5 : 1 + sr(idx, h)
   if (hh.solar && 9 <= h && h <= 17) b *= 0.8
   return Math.max(0.1, parseFloat((b * (0.9 + sr(idx * 100 + h, 0) * 0.2)).toFixed(2)))
+}
+
+// The model is deterministic, so evaluate it once per (household, hour). Pages, the
+// simulator and the leaderboard call getHourly on every live tick.
+const HOURLY_TABLE = HH.map((_hh, idx) => Float64Array.from({ length: 24 }, (_, h) => modelHourly(idx, h)))
+
+export function getHourly(idx, h) {
+  const row = HOURLY_TABLE[idx]
+  return row && Number.isInteger(h) && h >= 0 && h < 24 ? row[h] : modelHourly(idx, h)
 }
 
 /** Per-type weekly profile (day 0 = Mon) used by the heatmap terrain and its summary stats. */
@@ -38,11 +47,11 @@ export function getWeeklyKwh(hhType, hour, dayOfWeek, hasSolar) {
   return Math.max(0.1, base * (0.9 + sr(hour, dayOfWeek) * 0.2))
 }
 
-export function getIstHour() {
-  return parseInt(
-    new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }),
-    10
-  ) % 24
+const IST_OFFSET_MS = 5.5 * 3600 * 1000
+
+/** Current hour in IST. India has no DST, so a fixed UTC+5:30 offset avoids an Intl call per render. */
+export function getIstHour(now = Date.now()) {
+  return new Date(now + IST_OFFSET_MS).getUTCHours()
 }
 
 export function polarToCartesian(cx, cy, radius, angleDeg) {
@@ -193,4 +202,76 @@ export function simulateBill(idx, { tariff, shiftPct = 0, addSolar = false, effi
     peakShare,
     peakKwhShiftedPerDay: Math.round((monthlyKwh * peakShare * shiftPct / 100 / 30) * 10) / 10,
   }
+}
+
+// ─── Smart appliance scheduler ───────────────────────────────────────────────
+
+/** Deferrable loads per meter type: [name, kW draw, run hours, runs/month, habitual start hour]. */
+export const DEFERRABLE_LOADS = {
+  Residential: [
+    { key: 'washer', name: 'Washing machine', icon: '🧺', kw: 1.2, hours: 2, runsPerMonth: 16, habitualStart: 19 },
+    { key: 'ev', name: 'EV charging', icon: '🔌', kw: 3.3, hours: 4, runsPerMonth: 20, habitualStart: 18 },
+    { key: 'geyser', name: 'Water heater', icon: '🚿', kw: 2, hours: 1, runsPerMonth: 30, habitualStart: 7 },
+  ],
+  Commercial: [
+    { key: 'precool', name: 'HVAC pre-cooling', icon: '❄', kw: 8, hours: 2, runsPerMonth: 26, habitualStart: 11 },
+    { key: 'batch', name: 'Server batch jobs', icon: '🖥', kw: 5, hours: 3, runsPerMonth: 30, habitualStart: 18 },
+  ],
+  Industrial: [
+    { key: 'furnace', name: 'Furnace batch run', icon: '🔥', kw: 40, hours: 3, runsPerMonth: 26, habitualStart: 17 },
+    { key: 'compressor', name: 'Air compressor cycle', icon: '⚙', kw: 15, hours: 2, runsPerMonth: 26, habitualStart: 14 },
+  ],
+}
+
+const TOD_PEAK_SURCHARGE = 0.2
+const SOLAR_SELF_USE_SHARE = 0.6 // share of a daytime run covered by rooftop panels
+
+/** Effective ₹/kWh for one hour: ToD peak surcharge, and solar covering part of daytime draw. */
+export function effectiveRate(hh, h) {
+  const rate = TARIFF_RATES[hh.tariff] ?? TARIFF_RATES.Standard
+  const peak = isPeakHour(h) ? 1 + TOD_PEAK_SURCHARGE : 1
+  const solar = hh.solar && h >= 9 && h < 17 ? 1 - SOLAR_SELF_USE_SHARE : 1
+  return rate * peak * solar
+}
+
+function windowCost(hh, load, start) {
+  let rupees = 0
+  let stress = 0
+  let peakKwh = 0
+  for (let k = 0; k < load.hours; k++) {
+    const h = (start + k) % 24
+    rupees += load.kw * effectiveRate(hh, h)
+    stress += FLEET_STRESS[h]
+    if (isPeakHour(h)) peakKwh += load.kw
+  }
+  return { rupees, avgStress: stress / load.hours, peakKwh }
+}
+
+/**
+ * Pick the start hour that minimises a blend of the household's bill and fleet grid stress.
+ * `gridWeight` (0–1) trades ₹ savings against relieving the feeder — 0 is pure cost.
+ */
+export function planApplianceRun(idx, load, gridWeight = 0.5) {
+  const hh = HH[idx]
+  const options = Array.from({ length: 24 }, (_, start) => ({ start, ...windowCost(hh, load, start) }))
+  const maxRupees = Math.max(...options.map(o => o.rupees)) || 1
+  const maxStress = Math.max(...options.map(o => o.avgStress)) || 1
+  const score = (o) => (1 - gridWeight) * (o.rupees / maxRupees) + gridWeight * (o.avgStress / maxStress)
+  const best = options.reduce((a, o) => (score(o) < score(a) ? o : a))
+  const habitual = options[load.habitualStart]
+  const perRunSaving = habitual.rupees - best.rupees
+  return {
+    best,
+    habitual,
+    options,
+    score,
+    monthlySaving: Math.round(perRunSaving * load.runsPerMonth),
+    stressRelief: Math.round(habitual.avgStress - best.avgStress),
+    peakKwhAvoidedPerMonth: Math.round((habitual.peakKwh - best.peakKwh) * load.runsPerMonth),
+  }
+}
+
+export function formatHourWindow(start, hours) {
+  const pad = (h) => `${String(h % 24).padStart(2, '0')}:00`
+  return `${pad(start)}–${pad(start + hours)}`
 }

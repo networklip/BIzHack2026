@@ -1,6 +1,6 @@
 /**
  * GridPulse — Page 6: Household Detail
- * Model outputs for one meter, its live feed, and a what-if bill simulator.
+ * Model outputs for one meter, its live feed, a what-if bill simulator and a load-shift scheduler.
  */
 import { useMemo, useState } from 'react'
 import { Line, Bar, Doughnut } from 'react-chartjs-2'
@@ -9,12 +9,12 @@ import { useViewport } from './hooks/useViewport'
 import { HOUSEHOLDS as HH } from './data/households'
 import { TARIFF_RATES, EMISSION_FACTOR, INDIA_PEAK_HOURS } from './constants'
 import { CHART_DEFAULTS } from './utils/chartConfig'
-import { sr, getHourly, getIstHour, effColor, typeColor, monthlyBill, dailyKwh, eligibleTariffs, cheapestTariff, simulateBill, profileShare } from './utils/gridMath'
+import { sr, getHourly, getIstHour, effColor, typeColor, monthlyBill, dailyKwh, eligibleTariffs, cheapestTariff, simulateBill, profileShare, stressColor, FLEET_STRESS, DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from './utils/gridMath'
 import { PDFProgressOverlay, usePDFReport } from './PDFOverlay'
 import { Panel } from './components/ui/Panel'
 import { Stat } from './components/ui/Stat'
 import { SectionTitle } from './components/ui/SectionTitle'
-import { ghostButtonStyle } from './components/ui/Chip'
+import { Chip, ghostButtonStyle } from './components/ui/Chip'
 
 const APPLIANCES = {
   Residential: [['AC', 35], ['Heating', 20], ['Lighting', 15], ['Appliances', 18], ['Misc', 12]],
@@ -99,11 +99,77 @@ function WhatIfSimulator({ idx }) {
   )
 }
 
+const GRID_PRIORITIES = [['Cheapest', 0], ['Balanced', 0.5], ['Grid-first', 0.9]]
+const NO_READINGS = []
+
+function SmartScheduler({ idx }) {
+  const hh = HH[idx]
+  const loads = DEFERRABLE_LOADS[hh.type]
+  const [loadKey, setLoadKey] = useState(loads[0].key)
+  const [gridWeight, setGridWeight] = useState(0.5)
+  const load = loads.find(l => l.key === loadKey) || loads[0]
+  const plan = useMemo(() => planApplianceRun(idx, load, gridWeight), [idx, load, gridWeight])
+  const inBest = (h) => (h - plan.best.start + 24) % 24 < load.hours
+  const inHabit = (h) => (h - load.habitualStart + 24) % 24 < load.hours
+  const moved = plan.best.start !== load.habitualStart
+
+  return (
+    <Panel style={{ padding: 14 }}>
+      <SectionTitle as="h3" action={<span style={{ fontSize: 10, color: 'rgba(224,244,255,0.5)' }}>load-shift optimiser</span>}>Smart Appliance Scheduler</SectionTitle>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+        {loads.map(l => <Chip key={l.key} active={l.key === load.key} color="#00ffcc" onClick={() => setLoadKey(l.key)}>{l.icon} {l.name}</Chip>)}
+      </div>
+      <div role="group" aria-label="Optimisation priority" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+        <span style={{ fontSize: 10, color: 'rgba(224,244,255,0.55)', marginRight: 2 }}>Optimise for</span>
+        {GRID_PRIORITIES.map(([label, w]) => <Chip key={label} active={gridWeight === w} color="#ffaa00" onClick={() => setGridWeight(w)}>{label}</Chip>)}
+      </div>
+
+      <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: 'repeat(24, minmax(0,1fr))', gap: 2 }}>
+        {plan.options.map(o => {
+          const h = o.start
+          const best = inBest(h)
+          return (
+            <div key={h} title={`${String(h).padStart(2, '0')}:00 · grid ${FLEET_STRESS[h]}% · starting here costs ₹${o.rupees.toFixed(0)}/run`}
+              style={{ height: 34, borderRadius: 2, background: best ? '#00ffcc' : `${stressColor(FLEET_STRESS[h])}40`, boxShadow: best ? '0 0 10px rgba(0,255,204,0.45)' : 'none', outline: inHabit(h) ? '1px dashed rgba(255,68,68,0.85)' : 'none', outlineOffset: -1 }} />
+          )
+        })}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9, color: 'rgba(224,244,255,0.4)', marginTop: 3, fontFamily: 'Orbitron,monospace' }}>
+        <span>00</span><span>06</span><span>12</span><span>18</span><span>23</span>
+      </div>
+      <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.5)', marginTop: 4 }}>
+        Colour = forecast grid stress per hour · teal = recommended window · dashed red = usual time
+      </div>
+
+      <div aria-live="polite" style={{ marginTop: 12, background: 'rgba(0,255,204,0.05)', border: '1px solid rgba(0,255,204,0.18)', borderRadius: 6, padding: '10px 12px' }}>
+        <div style={{ fontSize: 12, color: '#e0f4ff' }}>
+          Run the {load.name.toLowerCase()} at <b style={{ color: '#00ffcc', fontFamily: 'Orbitron,monospace' }}>{formatHourWindow(plan.best.start, load.hours)}</b>
+          {moved ? <> instead of <span style={{ color: '#ff8888' }}>{formatHourWindow(load.habitualStart, load.hours)}</span></> : ' — your usual time is already optimal'}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 8, marginTop: 8 }}>
+          {[
+            ['Saves / month', `₹${Math.max(0, plan.monthlySaving).toLocaleString('en-IN')}`, plan.monthlySaving > 0 ? '#00ff88' : 'rgba(224,244,255,0.6)'],
+            ['Grid stress', `${plan.stressRelief > 0 ? '−' : ''}${Math.abs(plan.stressRelief)} pts`, plan.stressRelief > 0 ? '#00ff88' : 'rgba(224,244,255,0.6)'],
+            ['Peak kWh moved', `${Math.max(0, plan.peakKwhAvoidedPerMonth)}/mo`, '#ffaa00'],
+          ].map(([l, v, c]) => (
+            <div key={l} style={{ textAlign: 'center' }}>
+              <div style={{ fontSize: 9, letterSpacing: 1, color: 'rgba(224,244,255,0.5)', textTransform: 'uppercase' }}>{l}</div>
+              <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 14, fontWeight: 700, color: c, marginTop: 2 }}>{v}</div>
+            </div>
+          ))}
+        </div>
+        <div style={{ fontSize: 10, color: 'rgba(224,244,255,0.5)', marginTop: 8, lineHeight: 1.5 }}>
+          {load.kw} kW × {load.hours}h, {load.runsPerMonth} runs/month · {plan.best.peakKwh === 0 ? 'clear of the 17–22h ToD surcharge' : 'overlaps the 17–22h ToD surcharge'}{hh.solar && plan.best.start >= 9 && plan.best.start + load.hours <= 17 ? ' · rooftop solar covers ~60% of this run' : ''}. Modelled on the fleet's day-ahead stress forecast.
+        </div>
+      </div>
+    </Panel>
+  )
+}
+
 export default function PageDetail() {
   const { isMobile, isTablet } = useViewport()
   const selectedHousehold = useGridStore(s => s.selectedHousehold)
   const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
-  const liveReadings = useGridStore(s => s.liveReadings)
   const dataSource = useGridStore(s => s.dataSource)
   const { generating, progress, step, error, generate, retry, dismiss } = usePDFReport()
   const idx = selectedHousehold ?? 0
@@ -118,7 +184,8 @@ export default function PageDetail() {
   const peakProb = Math.round(Math.min(95, 25 + peakShare * 120 + sr(idx, 99) * 15))
   const months = useMemo(lastSixMonths, [])
 
-  const live = liveReadings[idx + 1] || []
+  // Subscribe to this meter only — the feed updates another household every ~2s.
+  const live = useGridStore(s => s.liveReadings[idx + 1]) || NO_READINGS
   const liveKwh = live.length ? live[live.length - 1].kwh : null
 
   function step_(delta) {
@@ -204,6 +271,8 @@ export default function PageDetail() {
         </Panel>
 
         <WhatIfSimulator key={idx} idx={idx} />
+
+        <SmartScheduler key={`sched-${idx}`} idx={idx} />
 
         <Panel style={{ padding: 14 }}>
           <SectionTitle as="h3">Appliance Breakdown</SectionTitle>

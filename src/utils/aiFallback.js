@@ -5,7 +5,7 @@
  */
 import { HOUSEHOLDS as HH } from '../data/households'
 import { TARIFF_RATES, INDIA_PEAK_HOURS, EMISSION_FACTOR } from '../constants'
-import { monthlyBill, cheapestTariff, FLEET_PEAK_HOUR, FLEET_HOURLY, FLEET_FORECAST, getIstHour } from './gridMath'
+import { monthlyBill, cheapestTariff, FLEET_PEAK_HOUR, FLEET_HOURLY, FLEET_FORECAST, getIstHour, DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from './gridMath'
 
 const PAGE_WORDS = [
   [['heatmap', 'terrain'], 'page4', 'Opening the Heatmap Explorer.'],
@@ -68,6 +68,25 @@ export function simulateAIResponse(text, context, prefs = {}) {
     if (hit) return action('navigate', hit[1], hit[2])
   }
 
+  // Load-shift scheduling ("when should I run the washing machine?", "best time to charge my EV")
+  const wantsSchedule = /\b(when should|best time|cheapest time|schedule)\b|washing|laundry|\bev\b|charging|charge my|geyser|water heater|furnace|compressor|pre-?cool|batch job/.test(t)
+  if (wantsSchedule) {
+    const idx = hh ?? (selectedIdx >= 0 ? selectedIdx : 0)
+    const h = HH[idx]
+    const loads = DEFERRABLE_LOADS[h.type]
+    const named = loads.find(l => new RegExp(`\\b${l.key}\\b`).test(t) ||l.name.toLowerCase().split(' ').some(w => w.length > 3 && t.includes(w)))
+      || (/laundry|washing/.test(t) && loads.find(l => l.key === 'washer'))
+      || (/charg|\bev\b/.test(t) && loads.find(l => l.key === 'ev'))
+    const picks = named ? [named] : loads
+    const lines = picks.map(l => {
+      const p = planApplianceRun(idx, l)
+      const gain = p.monthlySaving > 0 ? `saves ≈₹${p.monthlySaving.toLocaleString('en-IN')}/month` : 'same cost'
+      return `${l.name}: ${formatHourWindow(p.best.start, l.hours)} (${gain}${p.stressRelief > 0 ? `, −${p.stressRelief} pts grid stress` : ''})`
+    })
+    const who = `${h.id} ${h.name}`
+    return `Best windows for ${who}, balancing ToD tariff and the fleet's stress forecast — ${lines.join('; ')}. ${simple ? 'Avoid 5–10 pm when power costs 20% more.' : `The ${INDIA_PEAK_HOURS.start}:00–${INDIA_PEAK_HOURS.end}:00 window carries a +20% time-of-day surcharge${h.solar ? ', and daytime runs draw on rooftop solar' : ''}.`} The Smart Appliance Scheduler on the Household page lets you tune it.`
+  }
+
   // Data questions
   if (hh !== null) {
     const h = HH[hh]
@@ -121,5 +140,5 @@ export function simulateAIResponse(text, context, prefs = {}) {
   const hit = PAGE_WORDS.find(([words]) => words.some(w => t.includes(w)))
   if (hit) return action('navigate', hit[1], hit[2])
 
-  return 'I can answer from the live dashboard data: try "which household is least efficient?", "how can HH-06 save money?", "what\'s the grid stress?", "show anomalies", "replay at 7pm", or "open the globe".'
+  return 'I can answer from the live dashboard data: try "which household is least efficient?", "when should HH-01 run the washing machine?", "how can HH-06 save money?", "what\'s the grid stress?", "show anomalies", "replay at 7pm", or "open the globe".'
 }

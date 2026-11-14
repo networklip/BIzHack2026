@@ -352,10 +352,11 @@ export default function PageGlobe() {
   const visual = normalizeVisualSettings(settings)
   const focusedCityId = useGridStore(s => s.focusedCityId)
   const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
-  const liveReadings = useGridStore(s => s.liveReadings)
+  // Primitive selectors: the globe only needs counts, so new meter readings don't re-render the scene.
+  const liveSignal = useGridStore(s => Object.keys(s.liveReadings).length)
+  const currentAlerts = useGridStore(s => s.alerts.reduce((n, a) => (a.status !== 'resolved' ? n + 1 : n), 0))
   const gridPulse = useGridStore(s => s.gridPulse)
   const kpis = useGridStore(s => s.kpis)
-  const alerts = useGridStore(s => s.alerts)
   const setPage = useGridStore(s => s.setPage)
   const [selectedRegion, setSelectedRegion] = useState('All')
   const [metricMode, setMetricMode] = useState('load')
@@ -376,7 +377,6 @@ export default function PageGlobe() {
     return () => window.clearInterval(interval)
   }, [])
 
-  const liveSignal = useMemo(() => Object.keys(liveReadings || {}).length, [liveReadings])
   const nationalStress = useMemo(() => {
     const raw = Number(gridPulse?.grid_stress_pct ?? kpis.grid_stress)
     return Number.isFinite(raw) ? raw : 68
@@ -468,7 +468,6 @@ export default function PageGlobe() {
     [cityData]
   )
   const totalHouseholds = useMemo(() => visibleCities.reduce((sum, city) => sum + city.households, 0), [visibleCities])
-  const currentAlerts = Array.isArray(alerts) ? alerts.filter((alert) => alert.status !== 'resolved').length : 0
 
   const filterButtonStyle = (active, tint) => ({
     padding: '7px 10px',

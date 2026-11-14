@@ -2,7 +2,7 @@
  * GridPulse — Toast Notification System
  * Lightweight internal toast — no external dependency needed.
  */
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { TOAST_DURATION, COLORS } from '../constants'
 
 let _toastListeners = []

@@ -13,7 +13,6 @@ import { getWeeklyKwh } from './utils/gridMath'
 const TERRAIN_EMISSIVE = new THREE.Color(0.1, 0.1, 0.1)
 
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
 function kwhToColor(kwh, maxKwh = 15) {
   const t = Math.min(kwh / maxKwh, 1)

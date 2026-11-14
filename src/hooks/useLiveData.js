@@ -24,6 +24,7 @@ let _subscribers = 0
 let _mounted = true
 let _everConnected = false
 
+const WS_ENABLED = Boolean(import.meta.env?.VITE_WS_URL)
 const SIM_TICK_MS = 2000
 const SIM_START_DELAY_MS = 1200
 
@@ -195,7 +196,8 @@ export function useLiveData() {
     _subscribers++
 
     if (_subscribers === 1) {
-      const connectTimer = setTimeout(connect, 400)
+      // The backend socket is opt-in: without VITE_WS_URL the on-device simulator is the data engine.
+      const connectTimer = WS_ENABLED ? setTimeout(connect, 400) : null
       // Don't leave the dashboard empty while the backend handshake is pending.
       const simTimer = setTimeout(() => {
         if (getStore().dataSource !== 'live') startSimulator()

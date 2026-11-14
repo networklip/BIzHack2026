@@ -278,7 +278,6 @@ export default function PageChallenges() {
   const challengeEvents = useGridStore(s => s.challengeEvents)
   const joinedChallenges = useGridStore(s => s.joinedChallenges)
   const toggleChallenge = useGridStore(s => s.toggleChallenge)
-  const openHousehold = useGridStore(s => s.openHousehold)
   const [activeChallenge, setActiveChallenge] = useState(CHALLENGES[0])
   const [carouselIdx, setCarouselIdx] = useState(0)
   const [carouselPaused, setCarouselPaused] = useState(false)

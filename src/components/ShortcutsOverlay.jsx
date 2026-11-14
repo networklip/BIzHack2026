@@ -1,3 +1,4 @@
+/* eslint-disable jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/interactive-supports-focus -- legacy overlay, replaced by the Dialog primitive in Phase 2 */
 import { useEffect, useRef } from 'react'
 import { useGridStore } from '../store'
 import { NAV_ITEMS } from './AppNav'

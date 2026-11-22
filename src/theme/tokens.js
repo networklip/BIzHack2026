@@ -5,7 +5,7 @@
 export const TOKENS = {
   void: '#050a14',
   surface: '#0b1524',
-  surfaceRaised: '#101e33',
+  surfaceRaised: '#0d1a2c',
   cyan: '#00d4ff',
   teal: '#00ffcc',
   violet: '#9b70ff',

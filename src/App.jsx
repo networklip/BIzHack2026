@@ -38,6 +38,7 @@ const PageProfile = lazy(() => import('./PageProfile'))
 const PageGlobe = lazy(() => import('./PageGlobe'))
 const PageLeaderboard = lazy(() => import('./PageLeaderboard'))
 const PageChallenges = lazy(() => import('./PageChallenges'))
+const PageStyleguide = import.meta.env.DEV ? lazy(() => import('./PageStyleguide')) : null
 
 const FILTER_ZONE_OPTIONS = new Set(['all', 'North', 'South', 'East', 'West'])
 const FILTER_TYPE_OPTIONS = new Set(['all', 'Residential', 'Commercial', 'Industrial', 'residential', 'commercial', 'industrial'])
@@ -290,6 +291,7 @@ export default function App() {
           <Route path="/leaderboard" element={<PageLeaderboard />} />
           <Route path="/challenges" element={<PageChallenges />} />
           <Route path="/profile" element={<PageProfile />} />
+          {PageStyleguide && <Route path="/styleguide" element={<PageStyleguide />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Layout>

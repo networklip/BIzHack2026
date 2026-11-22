@@ -7,15 +7,16 @@ colors:
   signal-cyan: "#00d4ff"
   pulse-teal: "#00ffcc"
   alert-amber: "#ffaa00"
-  fault-red: "#ff4444"
+  fault-red: "#ff4d4d"
+  high-orange: "#ff8800"
   clear-green: "#00ff88"
   reward-gold: "#ffd700"
-  anomaly-violet: "#8855ff"
+  anomaly-violet: "#9b70ff"
   border-cyan: "rgba(0,212,255,0.2)"
   border-cyan-dim: "rgba(0,212,255,0.1)"
   ice-white: "#e0f4ff"
-  ice-white-muted: "rgba(224,244,255,0.45)"
-  ice-white-dim: "rgba(224,244,255,0.25)"
+  ice-white-muted: "rgba(224,244,255,0.72)"
+  ice-white-dim: "rgba(224,244,255,0.56)"
 typography:
   display:
     fontFamily: "Orbitron, monospace"
@@ -25,13 +26,13 @@ typography:
     letterSpacing: "0.25em"
   label:
     fontFamily: "Orbitron, monospace"
-    fontSize: "9px"
+    fontSize: "11px"
     fontWeight: 700
     lineHeight: 1.2
     letterSpacing: "0.15em"
   body:
     fontFamily: "Inter, sans-serif"
-    fontSize: "13px"
+    fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.5
     letterSpacing: "normal"
@@ -122,12 +123,19 @@ Every color is a status or a signal, not a decoration — the palette exists so 
 
 **Character:** Orbitron is the instrument-panel voice — every number, label, title, and button reads like it's printed on a control terminal, uppercase and wide-tracked. Inter is the only place the interface sounds like a person rather than a machine, and it is deliberately kept small and secondary.
 
+### Type scale and floor
+
+Sizes come only from the scale **12 / 13 / 14 / 16 / 20 / 28 px**, with **11px reserved for uppercase Orbitron labels**. Nothing renders below 12px otherwise. Tailwind's `text-*` sizes are replaced by this scale (`text-label`, `text-xs` … `text-xl`), so smaller sizes can't be written. Density comes from layout (more panels, tighter grids), never from shrinking type.
+
+**Contrast.** Muted text is ice-white at 72% (≈9:1 on void) and dim text at 56% (≈6:1); every status colour clears 4.5:1 as text. `src/theme/tokens.test.js` checks these ratios.
+
 ### Hierarchy
 - **Display** (900, `clamp(1.75rem, 4vw, 2.375rem)`, 1.1 line-height, 0.25em tracking): page-defining moments only — the GRIDPULSE wordmark on Hero, and nowhere else at this size. Currently under-used; most pages have no true display moment.
-- **Title** (700, 11–13px, 0.1–0.15em tracking, uppercase): section titles (`SectionTitle`), page headers.
+- **Page title** (700, 20px, 0.08em tracking, uppercase, Orbitron): the `h1` in every `PageHeader`.
+- **Section title** (700, 13px, 0.12em tracking, uppercase, teal, with the glowing tick): `PanelHeader` / `h2`.
 - **Numeric readout** (700, 16–26px, Orbitron): the actual live values in `Stat` tiles and KPI displays — this is the most-repeated type role in the product and should feel like the thing you came to look at.
-- **Label** (600–700, 9px, 0.15em tracking, uppercase): field labels, badges, nav items, timestamps — the connective tissue between readouts.
-- **Body** (400, 11–13px, Inter): descriptions, table cells, chat messages, settings copy.
+- **Label** (700, 11px, 0.14em tracking, uppercase, Orbitron): field labels, badges, nav items, table headers — the connective tissue between readouts. 11px is the floor for uppercase labels only.
+- **Body** (400, 14px, Inter; 13px in tables; 12px captions): descriptions, table cells, chat messages, settings copy.
 
 ### Named Rules
 **The One Wordmark Rule.** True Display-scale type (26px+) is reserved for the GRIDPULSE wordmark itself. Everything else that looks "big" should be a numeric readout (Orbitron, but sized 16–26px, always paired with a small label), not a second display headline — this keeps the instrument-panel character instead of drifting toward a marketing headline.
@@ -161,7 +169,9 @@ Radii are small and consistent with an instrument-panel feel, not a soft consume
 - **Shape:** 3–4px radius, uppercase Orbitron label, 0.15–0.2em letter-spacing.
 - **Primary:** transparent-to-tinted gradient background in the action's status color (`linear-gradient(135deg, {color}22, {color}0d)`), 1px solid border in the same full-opacity color, text in that color.
 - **Hover:** border/background intensify, glow appears (`0 0 20px {color}44`), lifts 2px via `translateY`.
-- **Nav/filter buttons (secondary):** same pattern at smaller scale (9–10px label, 4–8px padding); inactive state drops to `rgba(224,244,255,0.5)` text on a near-invisible border.
+- **Ghost:** transparent with a hairline border, muted text; takes the tone colour on hover.
+- **Size:** 36px minimum height, 44px on touch (`pointer: coarse`). Icon-only buttons are square and always carry an accessible label.
+- **Chips (filters):** 32px pill (44px on touch), 12px Inter; `aria-pressed` drives the active state (tone border, tinted fill, soft glow).
 
 ### Cards / Panels
 - **Corner Style:** 8px (`rounded-lg`).
@@ -179,10 +189,35 @@ A small cyan-ticked uppercase label (3×14px glowing tick + Orbitron text) that 
 ### Navigation
 Sticky top bar, glass background, Orbitron 9px uppercase links with a `[N]` keyboard-shortcut hint prefix; active route gets a filled cyan pill background plus glow. Live kWh ticker and WS-connection dot live in the same bar, reinforcing that navigation itself is a live readout, not just menu chrome.
 
+### Implementation
+
+Tokens are CSS variables in `src/index.css` (`--gp-*`, with `-rgb` triples so alpha works), mapped into Tailwind in `tailwind.config.js`. Canvas and chart code reads the same values from `src/theme/tokens.js`. Components take a **tone** (`cyan · teal · violet · good · warn · high · critical · gold · muted`), never a hex value; rebuilt pages contain no inline hex colours.
+
+Primitives live in `src/components/ui/` and are catalogued at `/styleguide` (dev builds only):
+
+| Primitive | Notes |
+|---|---|
+| `Button`, `IconButton` | primary / ghost / danger, `tone`, `icon`; icon buttons require `label` |
+| `Chip`, `ChipGroup` | toggle filters (`aria-pressed`) |
+| `Badge` | status label with optional live dot |
+| `Panel`, `PanelHeader`, `PageHeader` | glass panel; ticked h2; every page opens with `PageHeader` (real `h1`) |
+| `Stat`, `ProgressBar` | live readout with flash-on-change glow |
+| `Tabs`, `TabPanel` | roving focus, arrow keys, Home/End |
+| `DataTable` | sortable, sticky header, becomes cards under 720px |
+| `Dialog`, `Drawer` | focus trap, Esc, focus restore, scroll lock (`useFocusTrap`) |
+| `Tooltip` | on hover and keyboard focus, `aria-describedby` |
+| `EmptyState`, `Skeleton` | every data panel has loading and empty states |
+| `Switch`, `Field`, `Select` | form controls at the 36/44px control height |
+| `toast()` | the single toast implementation, with an optional action (Undo) |
+
+**Icons** are `lucide-react`, coloured by tone. Emoji are not used as icons or status markers.
+
 ## Do's and Don'ts
 
 ### Do:
 - **Do** use a status color (cyan/amber/red/green/violet) for every number that represents live grid state; use `ice-white-muted` only for non-live captions.
+- **Do** take efficiency and stress colours only from `efficiencyBand()` / `stressBand()` in `src/sim/status.js` — there is one scale for each.
+- **Don't** set type below 12px (11px uppercase labels excepted) or use emoji as icons.
 - **Do** default new panels to the deck's existing density (multiple live readouts per screen) rather than a single centered focal element.
 - **Do** use glow (colored blur) for every elevation/emphasis need; never introduce a gray `box-shadow`.
 - **Do** keep Orbitron for anything numeric, labeled, or titled; keep Inter confined to prose.

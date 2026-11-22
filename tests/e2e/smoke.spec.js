@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
     try {
       if (!localStorage.getItem('gp-smoke-init')) {
         localStorage.clear()
-        localStorage.setItem('gp-smoke-init', '1')
+        localStorage.setItem('gp-smoke-init', '1'); localStorage.setItem('gridpulse-v3', JSON.stringify({ state: { onboardingSeen: true }, version: 0 }))
       }
     } catch { /* storage blocked */ }
   })

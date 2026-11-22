@@ -1,90 +1,68 @@
 /**
- * GridPulse — Toast Notification System
- * Lightweight internal toast — no external dependency needed.
+ * GridPulse — the one toast implementation.
+ * `toast.success('Saved')`, or with an action: `toast.info('Alert resolved', { action: { label: 'Undo', onClick } })`.
+ * Rendered once by <ToastContainer /> in the shell, in a polite live region.
  */
 import { useState, useCallback, useEffect } from 'react'
-import { TOAST_DURATION, COLORS } from '../constants'
+import { CheckCircle2, Info, AlertTriangle, XCircle, X } from 'lucide-react'
+import { TOAST_DURATION } from '../constants'
 
-let _toastListeners = []
-let _toastId = 0
+let listeners = []
+let seq = 0
 
-/** Dispatch a toast from anywhere (without hook) */
-export function toast(type, message) {
-  const ev = { id: ++_toastId, type, message, ts: Date.now() }
-  _toastListeners.forEach(fn => fn(ev))
+export function toast(type, message, options = {}) {
+  const ev = { id: ++seq, type, message, action: options.action, duration: options.duration }
+  listeners.forEach((fn) => fn(ev))
+  return ev.id
 }
-toast.success = (msg) => toast('success', msg)
-toast.info    = (msg) => toast('info', msg)
-toast.warning = (msg) => toast('warning', msg)
-toast.error   = (msg) => toast('error', msg)
+toast.success = (msg, o) => toast('success', msg, o)
+toast.info = (msg, o) => toast('info', msg, o)
+toast.warning = (msg, o) => toast('warning', msg, o)
+toast.error = (msg, o) => toast('error', msg, o)
 
-/** Hook — place <ToastContainer /> once in App root */
+const STYLE = {
+  success: { tone: 'good', Icon: CheckCircle2 },
+  info: { tone: 'cyan', Icon: Info },
+  warning: { tone: 'warn', Icon: AlertTriangle },
+  error: { tone: 'critical', Icon: XCircle },
+}
+
 export function useToasts() {
   const [toasts, setToasts] = useState([])
-
+  const dismiss = useCallback((id) => setToasts((prev) => prev.filter((t) => t.id !== id)), [])
   const add = useCallback((ev) => {
-    setToasts(prev => [...prev.slice(-4), ev])
-    const dur = TOAST_DURATION[ev.type] || TOAST_DURATION.info
-    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== ev.id)), dur)
-  }, [])
-
+    setToasts((prev) => [...prev.slice(-3), ev])
+    const dur = ev.duration || (ev.action ? 6000 : TOAST_DURATION[ev.type] || TOAST_DURATION.info)
+    setTimeout(() => dismiss(ev.id), dur)
+  }, [dismiss])
   useEffect(() => {
-    _toastListeners.push(add)
-    return () => { _toastListeners = _toastListeners.filter(fn => fn !== add) }
+    listeners.push(add)
+    return () => { listeners = listeners.filter((fn) => fn !== add) }
   }, [add])
-
-  return toasts
-}
-
-const TOAST_STYLES = {
-  success: { border: COLORS.success,  icon: '✅', bg: 'rgba(0,255,136,0.12)' },
-  info:    { border: COLORS.primary,  icon: 'ℹ️', bg: 'rgba(0,212,255,0.12)' },
-  warning: { border: COLORS.warning,  icon: '⚠️', bg: 'rgba(255,170,0,0.12)' },
-  error:   { border: COLORS.critical, icon: '❌', bg: 'rgba(255,68,68,0.14)'  },
+  return { toasts, dismiss }
 }
 
 export function ToastContainer() {
-  const toasts = useToasts()
-
+  const { toasts, dismiss } = useToasts()
   return (
-    <div style={{
-      position: 'fixed', top: 64, right: 16, zIndex: 10000,
-      display: 'flex', flexDirection: 'column', gap: 8,
-      pointerEvents: 'none',
-    }}>
-      {toasts.map(t => {
-        const s = TOAST_STYLES[t.type] || TOAST_STYLES.info
+    <div role="status" aria-live="polite" className="fixed z-[80] bottom-20 right-4 left-4 sm:left-auto flex flex-col items-end gap-2 pointer-events-none">
+      {toasts.map((t) => {
+        const { tone, Icon } = STYLE[t.type] || STYLE.info
         return (
-          <div key={t.id} style={{
-            background: s.bg,
-            border: `1px solid ${s.border}66`,
-            borderLeft: `3px solid ${s.border}`,
-            borderRadius: 8,
-            padding: '10px 14px',
-            color: '#e0f4ff',
-            fontSize: 12,
-            fontFamily: 'Inter, sans-serif',
-            fontWeight: 500,
-            backdropFilter: 'blur(12px)',
-            boxShadow: `0 4px 20px rgba(2,10,20,0.4), 0 0 16px ${s.border}22`,
-            maxWidth: 320,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            animation: 'toastIn 0.3s ease',
-            pointerEvents: 'auto',
-          }}>
-            <span>{s.icon}</span>
-            <span>{t.message}</span>
+          <div key={t.id} className={`gp-toast tone-${tone} pointer-events-auto`}>
+            <Icon size={18} aria-hidden="true" className="text-tone flex-shrink-0 mt-px" />
+            <span className="flex-1">{t.message}</span>
+            {t.action && (
+              <button type="button" className="gp-btn gp-btn-sm tone-cyan" style={{ minHeight: 28 }} onClick={() => { t.action.onClick(); dismiss(t.id) }}>
+                {t.action.label}
+              </button>
+            )}
+            <button type="button" aria-label="Dismiss notification" className="text-dim hover:text-ink p-1 -m-1" onClick={() => dismiss(t.id)}>
+              <X size={16} aria-hidden="true" />
+            </button>
           </div>
         )
       })}
-      <style>{`
-        @keyframes toastIn {
-          from { opacity: 0; transform: translateX(20px); }
-          to   { opacity: 1; transform: translateX(0); }
-        }
-      `}</style>
     </div>
   )
 }

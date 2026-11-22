@@ -2,19 +2,18 @@ import { describe, it, expect } from 'vitest'
 import { weeklyStats, challengeStandings, CHALLENGES, challengeEndsAt, weekStartDay, badgesFor } from './community'
 import { msToT, dayOfWeek, tToMs } from './clock'
 import { bill, dailyKwh } from './selectors'
-import { monthlyBill, dailyKwh as legacyDaily, simulateBill, getHourly } from '../utils/gridMath'
+import { simulateBill } from './whatif'
+import { typicalHourly } from './fleet'
 import { FLEET } from './fleet'
 
 const T = msToT(Date.UTC(2026, 10, 14, 9, 0, 0))
 
 describe('bills agree across call sites', () => {
-  it('legacy gridMath, selectors and the what-if baseline give the same numbers', () => {
+  it('selectors and the what-if baseline give the same numbers', () => {
     FLEET.forEach((_hh, i) => {
-      expect(monthlyBill(i)).toBe(bill(i))
       expect(simulateBill(i, { tariff: FLEET[i].tariff }).baselineBill).toBe(bill(i))
       expect(simulateBill(i, { tariff: FLEET[i].tariff }).savings).toBe(0)
-      expect(legacyDaily(i)).toBe(dailyKwh(i))
-      const hourly = Array.from({ length: 24 }, (_, h) => getHourly(i, h)).reduce((a, b) => a + b, 0)
+      const hourly = Array.from({ length: 24 }, (_, h) => typicalHourly(i, h)).reduce((a, b) => a + b, 0)
       expect(hourly).toBeCloseTo(dailyKwh(i), 8)
     })
   })

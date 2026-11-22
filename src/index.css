@@ -269,7 +269,13 @@ button:disabled { cursor: not-allowed; }
 .gp-cta:hover { box-shadow: 0 0 20px rgb(var(--gp-cyan-rgb) / 0.3); transform: translateY(-2px); }
 .gp-spin { animation-name: spin; animation-timing-function: linear; animation-iteration-count: infinite; }
 
+/* Map: animated corridors and the anomaly ping (both stop under reduced motion) */
+.gp-corridor { animation: corridorFlow 2.4s linear infinite; }
+.gp-ping { transform-box: fill-box; transform-origin: center; animation: ping 1.6s ease-out infinite; }
+
 /* ═══ Keyframes ═══════════════════════════════════════════════════════════════ */
+@keyframes corridorFlow { to { stroke-dashoffset: -20; } }
+@keyframes ping { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes electricWipe { 0% { transform: translateX(-100%); opacity: 0; } 50% { opacity: 1; } 100% { transform: translateX(100%); opacity: 0; } }
 @keyframes wsLivePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.3); } }

@@ -129,3 +129,12 @@ describe('scorecard', () => {
     expect(billEstimatorScores(DAY).maeRupees).toBeGreaterThan(0)
   })
 })
+
+describe('pca', () => {
+  it('finds the dominant direction of a line of points', async () => {
+    const { pca2 } = await import('./cluster')
+    const pts = Array.from({ length: 10 }, (_, k) => [k, 2 * k, 0.01 * (k % 2)])
+    const { explained } = pca2(pts)
+    expect(explained[0]).toBeGreaterThan(0.99)
+  })
+})

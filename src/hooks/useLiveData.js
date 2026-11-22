@@ -33,6 +33,13 @@ function runTick() {
     if (res?.isNew) s.addNotification({ type: a.type, severity: a.severity, hh: a.hh, message: `${a.hh} — ${a.message}` })
   }
   for (const key of out.clear) s.clearCondition(key)
+  if (out.first) {
+    // Detector alerts left open from a previous session: resolve the ones whose condition
+    // isn't flagged now. A scenario still running is re-detected within two ticks.
+    for (const a of useGridStore.getState().alerts) {
+      if (a.status !== 'resolved' && a.source === 'detector' && !out.active.has(a.key) && ['ANOMALY', 'OUTAGE', 'GRID'].includes(a.type)) s.clearCondition(a.key, 'auto')
+    }
+  }
   if (++pruneCounter % 30 === 0) s.pruneAlerts()
 }
 

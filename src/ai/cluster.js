@@ -92,3 +92,29 @@ export function purity(labels, reference) {
   groups.forEach((m) => { hit += Math.max(...m.values()) })
   return hit / labels.length
 }
+
+/** First two principal components (power iteration with deflation) — for plotting clusters. */
+export function pca2(points) {
+  const n = points.length
+  const dim = points[0].length
+  const mean = Array.from({ length: dim }, (_, j) => points.reduce((s, p) => s + p[j], 0) / n)
+  const X = points.map((p) => p.map((v, j) => v - mean[j]))
+  const cov = Array.from({ length: dim }, (_, a) => Array.from({ length: dim }, (_, b) => X.reduce((s, r) => s + r[a] * r[b], 0) / (n - 1)))
+  const comps = []
+  for (let c = 0; c < 2; c++) {
+    let v = Array.from({ length: dim }, (_, j) => 1 / Math.sqrt(dim) + j * 1e-3)
+    for (let it = 0; it < 200; it++) {
+      const w = cov.map((row) => row.reduce((s, x, j) => s + x * v[j], 0))
+      const norm = Math.sqrt(w.reduce((s, x) => s + x * x, 0)) || 1
+      v = w.map((x) => x / norm)
+    }
+    const lambda = cov.map((row) => row.reduce((s, x, j) => s + x * v[j], 0)).reduce((s, x, j) => s + x * v[j], 0)
+    comps.push({ v, lambda })
+    for (let a = 0; a < dim; a++) for (let b = 0; b < dim; b++) cov[a][b] -= lambda * v[a] * v[b]
+  }
+  const total = X.reduce((s, r) => s + r.reduce((t, x) => t + x * x, 0), 0) / (n - 1)
+  return {
+    coords: X.map((r) => comps.map(({ v }) => r.reduce((s, x, j) => s + x * v[j], 0))),
+    explained: comps.map(({ lambda }) => lambda / (total || 1)),
+  }
+}

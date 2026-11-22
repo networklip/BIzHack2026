@@ -24,15 +24,15 @@ import { GuidedTour } from './shell/GuidedTour'
 import { NAV_ITEMS, PAGE_META } from './shell/nav'
 
 const ChatPanel = lazy(() => import('./chat/ChatPanel'))
-const PageHome = lazy(() => import('./PageHero'))
-const PageCity = lazy(() => import('./PageCity'))
-const PageStress = lazy(() => import('./PageStress'))
-const PageMap = lazy(() => import('./PageGlobe'))
-const PageAnalytics = lazy(() => import('./PageAnalytics'))
-const PageHouseholds = lazy(() => import('./PageComparison'))
-const PageHousehold = lazy(() => import('./PageDetail'))
-const PageCommunity = lazy(() => import('./PageLeaderboard'))
-const PageProfile = lazy(() => import('./PageProfile'))
+const PageHome = lazy(() => import('./pages/PageHome'))
+const PageCity = lazy(() => import('./pages/PageCity'))
+const PageStress = lazy(() => import('./pages/PageStress'))
+const PageMap = lazy(() => import('./pages/PageMap'))
+const PageAnalytics = lazy(() => import('./pages/PageAnalytics'))
+const PageHouseholds = lazy(() => import('./pages/PageHouseholds'))
+const PageHousehold = lazy(() => import('./pages/PageHousehold'))
+const PageCommunity = lazy(() => import('./pages/PageCommunity'))
+const PageProfile = lazy(() => import('./pages/PageProfile'))
 const PageStyleguide = import.meta.env.DEV ? lazy(() => import('./PageStyleguide')) : null
 
 const ZONES = new Set(['all', 'North', 'South', 'East', 'West'])

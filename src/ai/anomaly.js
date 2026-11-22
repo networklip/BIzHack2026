@@ -41,7 +41,8 @@ export function createStreamDetector({ window = 30, zThreshold = 3.5, minRel = 0
         if (buf.length > window) buf.shift()
         if (flagged && ++calm >= clearTicks) { flagged = false; calm = 0; event = 'cleared' }
       }
-      return { r, z, flagged, event }
+      // baseline = the recent normal residual; reading / (expected × (1 + baseline)) is the jump.
+      return { r, z, flagged, event, baseline: m }
     },
   }
 }

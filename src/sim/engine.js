@@ -37,11 +37,14 @@ function sample(i, T, scenarios) {
 
 function describe(i, reading, scenarios, T) {
   const hh = FLEET[i]
-  const ratio = reading.kw / Math.max(reading.expected, 1e-6)
+  // Compare with the meter's recent normal level, not the weekly expectation, so a
+  // quiet Sunday doesn't turn a surge into a "drop".
+  const normal = reading.expected * (1 + reading.baseline)
+  const ratio = reading.kw / Math.max(normal, 1e-6)
   const cause = activeScenarios(scenarios, T).filter((s) => SCENARIO_TYPES[s.type].multiplier(hh) !== 1).map((s) => SCENARIO_TYPES[s.type].label)
   const message = ratio >= 1
-    ? `Draw ${ratio.toFixed(1)}× expected — ${reading.kw.toFixed(1)} kW vs ${reading.expected.toFixed(1)} kW`
-    : `Draw fell to ${Math.round(ratio * 100)}% of expected — ${reading.kw.toFixed(1)} kW vs ${reading.expected.toFixed(1)} kW`
+    ? `Draw ${ratio.toFixed(1)}× its recent level — ${reading.kw.toFixed(1)} kW vs ${normal.toFixed(1)} kW`
+    : `Draw fell to ${Math.round(ratio * 100)}% of its recent level — ${reading.kw.toFixed(1)} kW vs ${normal.toFixed(1)} kW`
   return {
     key: `${hh.id}:ANOMALY`,
     hh: hh.id,
@@ -49,17 +52,21 @@ function describe(i, reading, scenarios, T) {
     severity: Math.abs(ratio - 1) >= 0.6 ? 'critical' : 'warning',
     message,
     detail: cause.length ? `During scenario: ${cause.join(', ')}` : 'Rolling z-score above 3.5 on two consecutive readings',
-    reading: { kw: reading.kw, expected: reading.expected },
+    reading: { kw: reading.kw, expected: normal },
   }
 }
 
-/** Build per-meter detectors and feed them the last ~40 s so they're ready immediately. */
-export function warmUp(nowMs, scenarios) {
+/**
+ * Build per-meter detectors and feed them the ~40 s before now so they're ready at once.
+ * Warm-up uses unperturbed readings, so a scenario that is still running after a reload is
+ * detected on the first live ticks instead of being learned as the new normal.
+ */
+export function warmUp(nowMs) {
   detectors = Array.from({ length: N }, () => createStreamDetector())
   for (let k = WARMUP_TICKS; k > 0; k--) {
     const T = msToT(nowMs - k * TICK_MS)
     for (let i = 0; i < N; i++) {
-      const r = sample(i, T, scenarios)
+      const r = sample(i, T, [])
       detectors[i].push(r.kw, r.expected)
     }
   }
@@ -70,7 +77,8 @@ export function warmUp(nowMs, scenarios) {
  * returns the snapshot plus the alert actions to apply.
  */
 export function tick(nowMs, scenarios) {
-  if (!detectors) warmUp(nowMs, scenarios)
+  const first = !detectors
+  if (first) warmUp(nowMs)
   const T = msToT(nowMs)
   const readings = {}
   const raise = []
@@ -78,8 +86,9 @@ export function tick(nowMs, scenarios) {
   for (let i = 0; i < N; i++) {
     const r = sample(i, T, scenarios)
     const out = detectors[i].push(r.kw, r.expected)
-    readings[FLEET[i].id] = { t: nowMs, kw: r.kw, expected: r.expected, r: out.r, z: out.z, flagged: out.flagged }
-    if (out.event === 'raised') raise.push(describe(i, r, scenarios, T))
+    // expected = the meter's recent normal level (weekly expectation × learned offset)
+    readings[FLEET[i].id] = { t: nowMs, kw: r.kw, expected: r.expected * (1 + out.baseline), r: out.r, z: out.z, flagged: out.flagged }
+    if (out.event === 'raised') raise.push(describe(i, { ...r, baseline: out.baseline }, scenarios, T))
     if (out.event === 'cleared') clear.push(`${FLEET[i].id}:ANOMALY`)
   }
 
@@ -92,7 +101,14 @@ export function tick(nowMs, scenarios) {
     clear.push('ALL:GRID')
   }
 
+  // Alert keys whose condition holds right now. On the first tick after a load, open
+  // detector alerts not in this set are resolved: their condition ended while the page was closed.
+  const active = new Set(Object.entries(readings).filter(([, r]) => r.flagged).map(([id]) => `${id}:ANOMALY`))
+  if (gridAlert) active.add('ALL:GRID')
+
   return {
+    first,
+    active,
     clockMs: nowMs,
     readings,
     pulse: { T, consumedToday: consumedToday(null, T, scenarios), stress, drawKw: drawAt(null, T, scenarios) },

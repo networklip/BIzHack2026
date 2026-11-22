@@ -6,14 +6,14 @@ import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { Zap, MoreHorizontal, UserCircle, Keyboard, PlayCircle, Search, Bell, Palette, X } from 'lucide-react'
 import { useGridStore } from '../store'
-import { pageToPath, householdFromPath } from '../store/navigation'
+import { pageToPath, pathToPage, householdFromPath } from '../store/navigation'
 import { NAV_GROUPS } from './nav'
 import { Drawer, cx } from '../components/ui'
 
 function useIsActive() {
   const location = useLocation()
   const myHousehold = useGridStore((s) => s.myHousehold)
-  const currentPage = useGridStore((s) => s.currentPage)
+  const currentPage = pathToPage(location.pathname)
   return (page) => {
     if (page === 'household') return householdFromPath(location.pathname) === myHousehold
     if (page === 'households') return currentPage === 'households' || (currentPage === 'household' && householdFromPath(location.pathname) !== myHousehold)

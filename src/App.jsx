@@ -1,151 +1,103 @@
 /**
- * GridPulse V3 — Application shell
- * Routing, layout chrome, URL ⇄ store sync, global shortcuts. Every page is lazy-loaded
- * so the first paint ships without chart.js or three.js.
+ * GridPulse — application shell.
+ * Grouped navigation (rail / bottom bar), a 44px status strip with the shared clock, a docked
+ * assistant, URL ⇄ store sync, legacy redirects and global shortcuts. Pages are lazy-loaded,
+ * so first paint ships without chart.js or three.js.
  */
-import { useEffect, useRef, useState, lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import { useEffect, useRef, lazy, Suspense } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from 'react-router-dom'
 import { useGridStore } from './store'
 import { useLiveData } from './hooks/useLiveData'
 import { useAdaptiveQuality } from './hooks/useAdaptiveQuality'
 import { useViewport } from './hooks/useViewport'
-import { pathToPage } from './store/navigation'
-import { DemoModeTour } from './DemoMode'
-import { CommandPalette } from './components/CommandPalette'
-import { ErrorBoundary, Skeleton } from './components/ErrorBoundary'
-import { OnboardingOverlay } from './components/OnboardingOverlay'
-import { OperatorBriefing } from './components/OperatorBriefing'
-import { TimelineControlBar } from './components/TimelineControlBar'
-import { ShortcutsOverlay } from './components/ShortcutsOverlay'
-import { AmbientParticles } from './components/AmbientParticles'
-import { AppNav, NAV_ITEMS } from './components/AppNav'
+import { pathToPage, LEGACY_REDIRECTS, householdPath, householdFromPath } from './store/navigation'
+import { HOUSEHOLDS } from './data/households'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastContainer } from './hooks/useToast'
-import { PAGE_LABELS } from './constants'
-import { HOUSEHOLDS as HH } from './data/households'
-import { getIstHour } from './utils/gridMath'
+import { Skeleton } from './components/ui'
 import { normalizeVisualSettings } from './utils/normalize'
+import { Rail, BottomNav } from './shell/Navigation'
+import { StatusStrip, AttentionBanner } from './shell/StatusStrip'
+import { CommandPalette } from './shell/CommandPalette'
+import { ShortcutsDialog, NotificationsDrawer } from './shell/Overlays'
+import { GuidedTour } from './shell/GuidedTour'
+import { NAV_ITEMS, PAGE_META } from './shell/nav'
 
-const AIChatBubble = lazy(() => import('./AIChatBubble'))
-const PageHero = lazy(() => import('./PageHero'))
+const ChatPanel = lazy(() => import('./chat/ChatPanel'))
+const PageHome = lazy(() => import('./PageHero'))
 const PageCity = lazy(() => import('./PageCity'))
-const PageAnalytics = lazy(() => import('./PageAnalytics'))
-const PageHeatmap = lazy(() => import('./PageHeatmap'))
-const PageComparison = lazy(() => import('./PageComparison'))
-const PageDetail = lazy(() => import('./PageDetail'))
-const PageEfficiency = lazy(() => import('./PageEfficiency'))
 const PageStress = lazy(() => import('./PageStress'))
+const PageMap = lazy(() => import('./PageGlobe'))
+const PageAnalytics = lazy(() => import('./PageAnalytics'))
+const PageHouseholds = lazy(() => import('./PageComparison'))
+const PageHousehold = lazy(() => import('./PageDetail'))
+const PageCommunity = lazy(() => import('./PageLeaderboard'))
 const PageProfile = lazy(() => import('./PageProfile'))
-const PageGlobe = lazy(() => import('./PageGlobe'))
-const PageLeaderboard = lazy(() => import('./PageLeaderboard'))
-const PageChallenges = lazy(() => import('./PageChallenges'))
 const PageStyleguide = import.meta.env.DEV ? lazy(() => import('./PageStyleguide')) : null
 
-const FILTER_ZONE_OPTIONS = new Set(['all', 'North', 'South', 'East', 'West'])
-const FILTER_TYPE_OPTIONS = new Set(['all', 'Residential', 'Commercial', 'Industrial', 'residential', 'commercial', 'industrial'])
-const SHORTCUT_PAGES = { ...Object.fromEntries(NAV_ITEMS.map(i => [i.key, i.page])), '=': 'profile' }
-
+const ZONES = new Set(['all', 'North', 'South', 'East', 'West'])
+const TYPES = new Set(['all', 'Residential', 'Commercial', 'Industrial'])
+const CITY_PAGES = new Set(['city', 'map'])
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color'])
+const SHORTCUT_PAGES = { ...Object.fromEntries(NAV_ITEMS.map((i) => [i.key, i.page])), '=': 'profile' }
 
-/** True when keystrokes belong to a text field — checkboxes and sliders don't swallow page shortcuts. */
-function isEditableTarget(target) {
-  if (!target) return false
-  const tag = target.tagName
-  if (tag === 'INPUT') return !NON_TEXT_INPUTS.has(String(target.type).toLowerCase())
-  return tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+function isEditableTarget(t) {
+  if (!t) return false
+  if (t.tagName === 'INPUT') return !NON_TEXT_INPUTS.has(String(t.type).toLowerCase())
+  return t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable
 }
 
-/** Keep the URL (shareable deep links) and the store in sync both ways. */
+/** Shareable deep links: zone/type/city filters and the replay hour live in the query string. */
 function useUrlStateSync() {
   const navigate = useNavigate()
   const location = useLocation()
-  const filters = useGridStore(s => s.filters)
-  const setFilter = useGridStore(s => s.setFilter)
-  const selectedHousehold = useGridStore(s => s.selectedHousehold)
-  const setSelectedHousehold = useGridStore(s => s.setSelectedHousehold)
-  const timelineMode = useGridStore(s => s.timelineMode)
-  const setTimelineMode = useGridStore(s => s.setTimelineMode)
-  const setTimelineHour = useGridStore(s => s.setTimelineHour)
-  const focusedCityId = useGridStore(s => s.focusedCityId)
-  const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
-  const settings = useGridStore(s => s.settings)
-  const setPage = useGridStore(s => s.setPage)
+  const filters = useGridStore((s) => s.filters)
+  const timelineMode = useGridStore((s) => s.timelineMode)
+  const settings = useGridStore((s) => s.settings)
   const booted = useRef(false)
-  const currentPage = pathToPage(location.pathname)
+  const page = pathToPage(location.pathname)
 
-  // URL → store (also handles the one-time "default page / default zone" settings on first load)
   useEffect(() => {
-    const params = new URLSearchParams(location.search)
-    const zone = params.get('zone')
-    const type = params.get('type')
-    const mode = params.get('mode')
-    const hour = params.get('hour')
-    const household = params.get('household')
-    const city = params.get('city')
-
+    const s = useGridStore.getState()
+    const p = new URLSearchParams(location.search)
     if (!booted.current) {
       booted.current = true
-      if (!zone && settings?.defaultZone && FILTER_ZONE_OPTIONS.has(settings.defaultZone)) setFilter('zone', settings.defaultZone)
-      if (location.pathname === '/' && !location.search && settings?.defaultPage && settings.defaultPage !== 'hero') {
-        setPage(settings.defaultPage, { replace: true, transition: false })
-      }
+      if (!p.get('zone') && ZONES.has(settings?.defaultZone)) s.setFilter('zone', settings.defaultZone)
+      if (location.pathname === '/' && !location.search && settings?.defaultPage && settings.defaultPage !== 'home') s.setPage(settings.defaultPage, { replace: true })
     }
-
-    if (zone && FILTER_ZONE_OPTIONS.has(zone) && zone !== filters.zone) setFilter('zone', zone)
-    if (type && FILTER_TYPE_OPTIONS.has(type) && type !== filters.type) setFilter('type', type)
-    if (mode && ['live', 'replay'].includes(mode) && mode !== timelineMode) setTimelineMode(mode)
-    if (mode === 'replay' && hour !== null) {
-      const parsedHour = parseInt(hour, 10)
-      if (Number.isFinite(parsedHour) && parsedHour !== filters.hour) setTimelineHour(parsedHour)
-    }
-    if (household !== null) {
-      const parsed = parseInt(household, 10) - 1
-      if (Number.isFinite(parsed) && parsed >= 0 && parsed < HH.length && parsed !== selectedHousehold) setSelectedHousehold(parsed)
-    }
-    if (city && city !== focusedCityId) setFocusedCityId(city)
-    // Only react to URL changes — store → URL is handled below.
+    const zone = p.get('zone')
+    const type = p.get('type')
+    const city = p.get('city')
+    if (zone && ZONES.has(zone) && zone !== s.filters.zone) s.setFilter('zone', zone)
+    const typeNorm = type && type.charAt(0).toUpperCase() + type.slice(1).toLowerCase()
+    if (typeNorm && TYPES.has(typeNorm) && typeNorm !== s.filters.type) s.setFilter('type', typeNorm)
+    if (city && city !== s.filters.city) s.setFilter('city', city)
+    if (p.get('mode') === 'replay' && s.timelineMode !== 'replay') s.setTimelineMode('replay')
+    const hour = parseInt(p.get('hour'), 10)
+    if (p.get('mode') === 'replay' && Number.isFinite(hour) && hour !== s.filters.hour) s.setTimelineHour(hour)
   }, [location.search]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // store → URL. Only non-default state is written, so plain page links stay clean.
   useEffect(() => {
-    const params = new URLSearchParams()
-    if (filters.zone !== 'all') params.set('zone', filters.zone)
-    if (filters.type !== 'all') params.set('type', filters.type)
-    if (timelineMode === 'replay') {
-      params.set('mode', 'replay')
-      params.set('hour', String(filters.hour))
-    }
-    if (currentPage === 'detail' && selectedHousehold !== null) params.set('household', String(selectedHousehold + 1))
-    if (focusedCityId) params.set('city', focusedCityId)
-
-    const nextSearch = params.toString()
-    const currentSearch = location.search.startsWith('?') ? location.search.slice(1) : location.search
-    if (nextSearch !== currentSearch) {
-      navigate({ pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' }, { replace: true })
-    }
-  }, [filters.hour, filters.type, filters.zone, focusedCityId, location.pathname, location.search, navigate, selectedHousehold, timelineMode, currentPage])
+    const p = new URLSearchParams(location.search)
+    const set = (k, v, keep) => (keep ? p.set(k, v) : p.delete(k))
+    set('zone', filters.zone, filters.zone !== 'all')
+    set('type', filters.type, filters.type !== 'all')
+    set('city', filters.city, CITY_PAGES.has(page) && filters.city && filters.city !== 'all')
+    set('mode', 'replay', timelineMode === 'replay')
+    set('hour', String(filters.hour), timelineMode === 'replay')
+    const next = p.toString()
+    if (next !== location.search.replace(/^\?/, '')) navigate({ pathname: location.pathname, search: next ? `?${next}` : '', hash: location.hash }, { replace: true })
+  }, [filters.zone, filters.type, filters.city, filters.hour, timelineMode, page, location.pathname, location.search, location.hash, navigate])
 }
 
-function useTimelineClock() {
-  const timelineMode = useGridStore(s => s.timelineMode)
-  const timelinePlaying = useGridStore(s => s.timelinePlaying)
-  const setTimelineHour = useGridStore(s => s.setTimelineHour)
-
+function useReplayPlayback() {
+  const mode = useGridStore((s) => s.timelineMode)
+  const playing = useGridStore((s) => s.timelinePlaying)
   useEffect(() => {
-    if (timelineMode !== 'live') return
-    const syncHour = () => {
-      const liveHour = getIstHour()
-      if (useGridStore.getState().filters.hour !== liveHour) setTimelineHour(liveHour)
-    }
-    syncHour()
-    const timer = window.setInterval(syncHour, 60000)
-    return () => window.clearInterval(timer)
-  }, [setTimelineHour, timelineMode])
-
-  useEffect(() => {
-    if (timelineMode !== 'replay' || !timelinePlaying) return
-    const timer = window.setInterval(() => setTimelineHour(useGridStore.getState().filters.hour + 1), 1400)
-    return () => window.clearInterval(timer)
-  }, [setTimelineHour, timelineMode, timelinePlaying])
+    if (mode !== 'replay' || !playing) return undefined
+    const t = setInterval(() => { const s = useGridStore.getState(); s.setTimelineHour(s.filters.hour + 1) }, 1500)
+    return () => clearInterval(t)
+  }, [mode, playing])
 }
 
 function useGlobalShortcuts() {
@@ -153,31 +105,18 @@ function useGlobalShortcuts() {
     function onKey(e) {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return
       const s = useGridStore.getState()
-      // Modal overlays own the keyboard while open (onboarding isn't shown during the demo tour).
-      if (s.commandPaletteOpen || s.shortcutsOpen || (!s.onboardingSeen && !s.demoMode)) return
-
-      if (SHORTCUT_PAGES[e.key]) {
-        s.setPage(SHORTCUT_PAGES[e.key])
-        return
-      }
+      if (s.commandPaletteOpen || s.shortcutsOpen || document.querySelector('[aria-modal="true"]')) return
+      if (SHORTCUT_PAGES[e.key]) { s.setPage(SHORTCUT_PAGES[e.key]); return }
+      const onBody = e.target === document.body || e.target === document.documentElement
       switch (e.key) {
-        case '?':
-          e.preventDefault(); s.setShortcutsOpen(true); break
-        case '/':
-          e.preventDefault(); s.setCommandPaletteOpen(true); break
-        case 'd': case 'D':
-          s.toggleDemoMode(); break
-        case 'l': case 'L':
-          s.setTimelineMode('live'); break
-        case ' ':
-          if (e.target === document.body) { e.preventDefault(); s.toggleTimelinePlaying() }
-          break
+        case '?': e.preventDefault(); s.setShortcutsOpen(true); break
+        case '/': e.preventDefault(); s.setCommandPaletteOpen(true); break
+        case 'c': case 'C': s.setChatOpen(!s.chatOpen); break
+        case 'd': case 'D': s.toggleDemoMode(); break
+        case 'l': case 'L': s.setTimelineMode('live'); break
+        case ' ': if (onBody) { e.preventDefault(); s.toggleTimelinePlaying() } break
         case 'ArrowLeft': case 'ArrowRight':
-          if (e.target === document.body && !e.shiftKey) {
-            e.preventDefault()
-            s.setTimelineMode('replay')
-            s.setTimelineHour(s.filters.hour + (e.key === 'ArrowRight' ? 1 : -1))
-          }
+          if (onBody && !s.demoMode) { e.preventDefault(); s.setTimelineMode('replay'); s.setTimelineHour(s.filters.hour + (e.key === 'ArrowRight' ? 1 : -1)) }
           break
         default:
       }
@@ -187,114 +126,110 @@ function useGlobalShortcuts() {
   }, [])
 }
 
-function Layout({ children }) {
-  const pageTransition = useGridStore(s => s.pageTransition)
-  const demoMode = useGridStore(s => s.demoMode)
-  const settings = useGridStore(s => s.settings)
-  const setNavigate = useGridStore(s => s.setNavigate)
-  const syncCurrentPage = useGridStore(s => s.syncCurrentPage)
-  const sanitizeAlerts = useGridStore(s => s.sanitizeAlerts)
+function Shell({ children }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const settings = useGridStore((s) => s.settings)
+  const chatOpen = useGridStore((s) => s.chatOpen)
   const quality = useAdaptiveQuality()
-  const { isMobile } = useViewport()
-  const updateSettings = useGridStore(s => s.updateSettings)
-  // Phones start with the ops chrome compact so page content is above the fold;
-  // expanding there is per-session and doesn't overwrite the desktop preference.
-  const [mobileChromeOpen, setMobileChromeOpen] = useState(false)
-  const chromeCollapsed = isMobile ? !mobileChromeOpen : !!settings?.layout?.briefingCollapsed
-  const toggleChrome = isMobile ? () => setMobileChromeOpen(o => !o) : () => updateSettings('layout.briefingCollapsed', !chromeCollapsed)
-  const visualSettings = normalizeVisualSettings(settings)
-  const currentPage = pathToPage(location.pathname)
-  const showOpsChrome = currentPage !== 'profile'
+  const { width } = useViewport()
+  const page = pathToPage(location.pathname)
   const mainRef = useRef(null)
+  const phone = width < 720
+  const railCompact = width < 1280
+  const docked = width >= 1024
+  const reduceMotion = normalizeVisualSettings(settings).reducedMotion || quality.reducedMotion
 
-  useEffect(() => { setNavigate(navigate) }, [navigate, setNavigate])
-  useEffect(() => { syncCurrentPage(location.pathname) }, [location.pathname, syncCurrentPage])
-  useEffect(() => { sanitizeAlerts() }, [sanitizeAlerts])
+  useEffect(() => { useGridStore.getState().setNavigate(navigate) }, [navigate])
+  useEffect(() => { useGridStore.getState().syncCurrentPage(location.pathname) }, [location.pathname])
+  useEffect(() => { useGridStore.getState().sanitizeAlerts() }, [])
   useEffect(() => {
-    document.title = `${PAGE_LABELS[currentPage] || 'Dashboard'} · GridPulse`
+    const id = householdFromPath(location.pathname)
+    document.title = `${id || PAGE_META[page]?.title || 'Dashboard'} · GridPulse`
     window.scrollTo({ top: 0 })
-  }, [currentPage])
+  }, [page, location.pathname])
 
   useUrlStateSync()
-  useTimelineClock()
+  useReplayPlayback()
   useGlobalShortcuts()
 
-  const reduceMotion = visualSettings.reducedMotion || quality.reducedMotion
-
+  const railW = phone ? 0 : railCompact ? 64 : 208
   return (
-    <div className={reduceMotion ? 'gp-reduced-motion' : undefined} style={{ background: '#050a14', minHeight: '100vh', color: '#e0f4ff', fontFamily: 'Inter,sans-serif', position: 'relative' }}>
+    <div className={reduceMotion ? 'gp-reduced-motion' : undefined}>
       <a href="#main-content" className="gp-skip-link" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>
-
-      <div aria-hidden="true" style={{ position: 'fixed', inset: 0, backgroundImage: 'linear-gradient(rgba(0,212,255,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(0,212,255,0.04) 1px,transparent 1px)', backgroundSize: '40px 40px', pointerEvents: 'none', zIndex: 0 }} />
-
-      {visualSettings.scanlines && (
-        <div aria-hidden="true" style={{ position: 'fixed', inset: 0, background: 'repeating-linear-gradient(0deg,rgba(0,0,0,0.03) 0px,rgba(0,0,0,0.03) 1px,transparent 1px,transparent 2px)', pointerEvents: 'none', zIndex: 9996 }} />
-      )}
-
-      {!reduceMotion && <AmbientParticles speed={visualSettings.particleSpeed} count={quality.ambientParticles} />}
-
-      {pageTransition && !reduceMotion && (
-        <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 9995, pointerEvents: 'none', background: 'linear-gradient(90deg,transparent,rgba(0,212,255,0.12),transparent)', animation: 'electricWipe 0.45s ease forwards' }} />
-      )}
-
-      <AppNav currentPage={currentPage} />
-      <DemoModeTour />
-
-      {showOpsChrome && (
-        <div style={{ position: 'relative', zIndex: 3, paddingTop: demoMode ? 32 : 0 }}>
-          <OperatorBriefing collapsed={chromeCollapsed} onToggle={toggleChrome} />
-          {!chromeCollapsed && <TimelineControlBar />}
-        </div>
-      )}
-
-      <main id="main-content" ref={mainRef} tabIndex={-1} style={{ position: 'relative', zIndex: 2, paddingTop: showOpsChrome ? 8 : (demoMode ? 32 : 0), paddingBottom: 96, outline: 'none' }}>
-        <ErrorBoundary key={currentPage} label={PAGE_LABELS[currentPage] || currentPage}>
-          <Suspense fallback={<div style={{ padding: 16 }}><Skeleton h={400} /></div>}>
-            {children}
-          </Suspense>
-        </ErrorBoundary>
-      </main>
-
-      <ErrorBoundary label="AI Chat" fallback={null}>
-        <Suspense fallback={null}>
-          <AIChatBubble />
-        </Suspense>
+      <div aria-hidden="true" className="fixed inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgb(var(--gp-cyan-rgb) / 0.035) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--gp-cyan-rgb) / 0.035) 1px, transparent 1px)', backgroundSize: '40px 40px' }} />
+      {phone ? <BottomNav /> : <Rail compact={railCompact} />}
+      <div className="relative min-h-screen flex flex-col" style={{ paddingLeft: railW, paddingRight: chatOpen && docked ? 'var(--gp-chat-w)' : 0, paddingBottom: phone ? 72 : 0 }}>
+        <StatusStrip phone={phone} />
+        <AttentionBanner />
+        <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 outline-none p-3 sm:p-4 lg:p-6 min-w-0">
+          <ErrorBoundary key={page} label={PAGE_META[page]?.title || page}>
+            <Suspense fallback={<Skeleton height={420} label="Loading page" />}>{children}</Suspense>
+          </ErrorBoundary>
+        </main>
+      </div>
+      <ErrorBoundary label="Assistant" fallback={null}>
+        <Suspense fallback={null}><ChatPanel docked={docked} /></Suspense>
       </ErrorBoundary>
-
+      <GuidedTour phone={phone} />
       <ToastContainer />
       <CommandPalette />
-      <ShortcutsOverlay />
-      {!demoMode && <OnboardingOverlay />}
+      <ShortcutsDialog />
+      <NotificationsDrawer />
     </div>
   )
 }
 
+/** /household/:id — validates the id and keeps selectedHousehold in sync. */
+function HouseholdRoute() {
+  const { id } = useParams()
+  const valid = HOUSEHOLDS.some((h) => h.id === String(id).toUpperCase())
+  const idx = HOUSEHOLDS.findIndex((h) => h.id === String(id).toUpperCase())
+  useEffect(() => { if (valid) useGridStore.getState().setSelectedHousehold(idx) }, [valid, idx])
+  if (!valid) return <Navigate to={householdPath(useGridStore.getState().myHousehold)} replace />
+  if (id !== id.toUpperCase()) return <Navigate to={householdPath(id.toUpperCase())} replace />
+  return <PageHousehold key={idx} />
+}
+
+/** Old URLs keep working: merge their query with the new location's. */
+function LegacyRedirect({ to }) {
+  const location = useLocation()
+  const [path, query = ''] = to.split('?')
+  const merged = new URLSearchParams(query)
+  new URLSearchParams(location.search).forEach((v, k) => { if (k !== 'household') merged.set(k, v) })
+  const search = merged.toString()
+  return <Navigate to={{ pathname: path, search: search ? `?${search}` : '', hash: location.hash }} replace />
+}
+
+function DetailRedirect() {
+  const location = useLocation()
+  const n = parseInt(new URLSearchParams(location.search).get('household'), 10)
+  const id = n >= 1 && n <= HOUSEHOLDS.length ? `HH-${String(n).padStart(2, '0')}` : useGridStore.getState().myHousehold
+  return <Navigate to={householdPath(id)} replace />
+}
+
 export default function App() {
   useLiveData()
-
   return (
     <BrowserRouter>
-      <Layout>
+      <Shell>
         <Routes>
-          <Route path="/" element={<PageHero />} />
-          <Route path="/hero" element={<Navigate to="/" replace />} />
-          <Route path="/city" element={<PageCity />} />
-          <Route path="/analytics" element={<PageAnalytics />} />
-          <Route path="/heatmap" element={<PageHeatmap />} />
-          <Route path="/comparison" element={<PageComparison />} />
-          <Route path="/detail" element={<PageDetail />} />
-          <Route path="/efficiency" element={<PageEfficiency />} />
-          <Route path="/stress" element={<PageStress />} />
-          <Route path="/globe" element={<PageGlobe />} />
-          <Route path="/leaderboard" element={<PageLeaderboard />} />
-          <Route path="/challenges" element={<PageChallenges />} />
+          <Route path="/" element={<PageHome />} />
+          <Route path="/grid/city" element={<PageCity />} />
+          <Route path="/grid/stress" element={<PageStress />} />
+          <Route path="/grid/map" element={<PageMap />} />
+          <Route path="/insights/analytics" element={<PageAnalytics />} />
+          <Route path="/insights/households" element={<PageHouseholds />} />
+          <Route path="/household/:id" element={<HouseholdRoute />} />
+          <Route path="/household" element={<DetailRedirect />} />
+          <Route path="/community" element={<PageCommunity />} />
           <Route path="/profile" element={<PageProfile />} />
           {PageStyleguide && <Route path="/styleguide" element={<PageStyleguide />} />}
+          <Route path="/detail" element={<DetailRedirect />} />
+          {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => <Route key={from} path={from} element={<LegacyRedirect to={to} />} />)}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Layout>
+      </Shell>
     </BrowserRouter>
   )
 }

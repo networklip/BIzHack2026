@@ -18,7 +18,7 @@ export default function PageHero() {
   const alerts = useGridStore(s => s.alerts)
   const setPage = useGridStore(s => s.setPage)
   const toggleDemoMode = useGridStore(s => s.toggleDemoMode)
-  const replayOnboarding = useGridStore(s => s.replayOnboarding)
+  const replayOnboarding = useGridStore(s => s.toggleDemoMode)
   const dataSource = useGridStore(s => s.dataSource)
   const safeKpis = normalizeKpis(kpis)
 

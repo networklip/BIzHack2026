@@ -8,7 +8,7 @@ import { useGridStore } from './store'
 import { useViewport } from './hooks/useViewport'
 import { toast } from './hooks/useToast'
 import { PAGE_LABELS } from './constants'
-import { profileInitials } from './components/AppNav'
+const profileInitials = (name) => String(name || '').trim().split(' ').filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('') || 'GA'
 import { ghostButtonStyle } from './components/ui/Chip'
 
 function Toggle({ value, onChange, label, disabled = false }) {
@@ -74,7 +74,7 @@ export default function PageProfile() {
   const reportsGenerated = useGridStore(s => s.reportsGenerated)
   const joinedChallenges = useGridStore(s => s.joinedChallenges)
   const exportData = useGridStore(s => s.exportData)
-  const replayOnboarding = useGridStore(s => s.replayOnboarding)
+  const replayOnboarding = useGridStore(s => s.toggleDemoMode)
   const dataSource = useGridStore(s => s.dataSource)
   const [confirm, setConfirm] = useState(null) // 'chat' | 'reset'
   const [editingName, setEditingName] = useState(false)
@@ -173,9 +173,6 @@ export default function PageProfile() {
             </SettingRow>
             <SettingRow label="Auto-rotate city view" desc="City 3D canvas orbits until you interact">
               <Toggle label="Auto-rotate city view" value={get('autoRotateCity')} onChange={v => save('autoRotateCity', v)} />
-            </SettingRow>
-            <SettingRow label="Compact header" desc="Collapse the operator briefing and timeline into one line">
-              <Toggle label="Compact header" value={get('layout.briefingCollapsed')} onChange={v => save('layout.briefingCollapsed', v)} />
             </SettingRow>
           </Section>
 

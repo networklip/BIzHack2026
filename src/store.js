@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { createUISlice, mergeSettings, DEFAULT_FILTERS } from './store/uiSlice'
+import { createUISlice, mergeSettings, DEFAULT_FILTERS, normalizeJoined } from './store/uiSlice'
 import { createDataSlice, mergeKpis } from './store/dataSlice'
 import { createAlertSlice, makeAlert } from './store/alertSlice'
 
@@ -63,14 +63,17 @@ export const useGridStore = create(
         // Using DEFAULT values directly to ensure no undefined property errors
         const { date: _legacyDate, ...savedFilters } = source.filters || currentState.filters
         // Light theme was retired (DESIGN.md is dark-only); ignore any persisted value.
-        const { theme: _legacyTheme, ...rest } = source
+        // focusedCityId / chat ids / kpis from older versions are dropped or normalised here.
+        const { theme: _legacyTheme, focusedCityId: _legacyCity, kpis: _legacyKpis, ...rest } = source
         return {
           ...currentState,
           ...rest,
           filters: { ...DEFAULT_FILTERS, ...savedFilters },
-          kpis: mergeKpis(source.kpis || currentState.kpis),
+          kpis: mergeKpis(currentState.kpis),
           settings: mergeSettings(source.settings || currentState.settings),
           alerts,
+          joinedChallenges: normalizeJoined(source.joinedChallenges),
+          notifications: Array.isArray(source.notifications) ? source.notifications.filter((n) => n && typeof n.id === 'string') : currentState.notifications,
         }
       },
       partialize: (s) => ({
@@ -81,11 +84,11 @@ export const useGridStore = create(
         onboardingSeen: s.onboardingSeen,
         myHousehold: s.myHousehold,
         scenarios: s.scenarios,
-        focusedCityId: s.focusedCityId,
+        dismissedBanners: s.dismissedBanners,
         joinedChallenges: s.joinedChallenges,
         reportsGenerated: s.reportsGenerated,
         notifications: s.notifications.slice(0, 50),
-        chatHistory: s.chatHistory.slice(-20),
+        chatHistory: s.chatHistory.slice(-30).map(({ streaming: _s, ...m }) => m),
         alerts: s.alerts.slice(0, 50),
       }),
     }
@@ -105,7 +108,7 @@ if (typeof window !== 'undefined') {
       const next = {
         settings: mergeSettings(incoming.settings || s.settings),
         onboardingSeen: incoming.onboardingSeen ?? s.onboardingSeen,
-        joinedChallenges: Array.isArray(incoming.joinedChallenges) ? incoming.joinedChallenges : s.joinedChallenges,
+        joinedChallenges: incoming.joinedChallenges ? normalizeJoined(incoming.joinedChallenges) : s.joinedChallenges,
         reportsGenerated: incoming.reportsGenerated ?? s.reportsGenerated,
         alerts: Array.isArray(incoming.alerts) ? incoming.alerts.map(makeAlert) : s.alerts,
         notifications: Array.isArray(incoming.notifications) ? incoming.notifications : s.notifications,

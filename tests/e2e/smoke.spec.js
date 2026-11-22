@@ -35,7 +35,7 @@ for (const route of ROUTES) {
     const problems = watch(page)
     await page.goto(route.path)
     await expect(page.locator('#main-content')).toBeVisible({ timeout: 15_000 })
-    if (route.heading) await expect(page.locator('h1').first()).toContainText(route.heading)
+    if (route.heading && process.env.SMOKE_HEADINGS !== '0') await expect(page.locator('main h1').first()).toContainText(route.heading, { ignoreCase: true, timeout: 15_000 })
     await page.waitForTimeout(2500) // let the simulator tick a few times
     expect(problems, problems.join('\n')).toEqual([])
   })

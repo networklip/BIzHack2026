@@ -30,7 +30,7 @@ export default function PageCity() {
   const dataSource = useGridStore(s => s.dataSource)
   const gridPulse = useGridStore(s => s.gridPulse)
   const liveReadings = useGridStore(s => s.liveReadings)
-  const focusedCityId = useGridStore(s => s.focusedCityId)
+  const focusedCityId = useGridStore(s => (s.filters.city && s.filters.city !== 'all' ? s.filters.city : null))
   const settings = useGridStore(s => s.settings)
   const openHousehold = useGridStore(s => s.openHousehold)
   const [selectedIdx, setSelectedIdx] = useState(null)

@@ -350,8 +350,9 @@ export default function PageGlobe() {
   const quality = useAdaptiveQuality()
   const settings = useGridStore(s => s.settings)
   const visual = normalizeVisualSettings(settings)
-  const focusedCityId = useGridStore(s => s.focusedCityId)
-  const setFocusedCityId = useGridStore(s => s.setFocusedCityId)
+  const focusedCityId = useGridStore(s => (s.filters.city && s.filters.city !== 'all' ? s.filters.city : null))
+  const setFilter = useGridStore(s => s.setFilter)
+  const setFocusedCityId = (id) => setFilter('city', id || 'all')
   // Primitive selectors: the globe only needs counts, so new meter readings don't re-render the scene.
   const liveSignal = useGridStore(s => Object.keys(s.liveReadings).length)
   const currentAlerts = useGridStore(s => s.alerts.reduce((n, a) => (a.status !== 'resolved' ? n + 1 : n), 0))

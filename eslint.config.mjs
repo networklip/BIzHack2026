@@ -34,7 +34,7 @@ export default [
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['tests/**/*.js'],
+    files: ['tests/**/*.js', 'playwright.visual.config.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser }, sourceType: 'commonjs' },
   },
   {

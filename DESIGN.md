@@ -74,7 +74,7 @@ components:
 
 GridPulse reads as a live command deck watching a national power grid after dark — the interface itself is the night sky the grid pulses through. The canvas is near-black (`#050a14`), and everything that matters announces itself with colored light rather than ink: cyan for the neutral signal, amber for rising stress, red for fault, green for clear, violet for anomaly. Nothing sits on a white card. Depth comes from translucent glass panels stacked on darkness and from glow radiating outward from live values, not from gray drop shadows.
 
-The deck is dense on purpose. This is a monitoring surface for an operator (and, in this product's dual life, a scoreboard for a household competing on efficiency) — screens should read as "there is a lot happening here and it's all live," not as a poster with one big idea. Whitespace is used to group related readouts, never to fill a screen with a single centered thought. Where a surface currently feels sparse (Hero is the flagged example), the fix is to add more live, purposeful signal — more readouts, more ambient motion, more of the grid visibly alive — not to blow up type size and call it done.
+The deck is dense on purpose. This is a monitoring surface for an operator (and, in this product's dual life, a scoreboard for a household competing on efficiency) — screens should read as "there is a lot happening here and it's all live," not as a poster with one big idea. Whitespace is used to group related readouts, never to fill a screen with a single centered thought. Where a surface feels sparse, the fix is to add more live, purposeful signal — more readouts, more of the grid visibly alive — not to blow up type size and call it done. (The old Hero, a centred wordmark in empty rings, was the cautionary example; Home now opens straight into "My home" and the live fleet.)
 
 Typography carries the "control terminal" identity: Orbitron, uppercase, wide-tracked, for anything that is a label, a number, or a title — it is what makes this feel like instrument panel type instead of a marketing page. Inter is reserved for actual reading text (descriptions, table cells, longer copy) and stays a supporting voice, never the lead.
 
@@ -130,7 +130,7 @@ Sizes come only from the scale **12 / 13 / 14 / 16 / 20 / 28 px**, with **11px r
 **Contrast.** Muted text is ice-white at 72% (≈9:1 on void) and dim text at 56% (≈6:1); every status colour clears 4.5:1 as text. `src/theme/tokens.test.js` checks these ratios.
 
 ### Hierarchy
-- **Display** (900, `clamp(1.75rem, 4vw, 2.375rem)`, 1.1 line-height, 0.25em tracking): page-defining moments only — the GRIDPULSE wordmark on Hero, and nowhere else at this size. Currently under-used; most pages have no true display moment.
+- **Display** (900, `clamp(1.75rem, 4vw, 2.375rem)`, 1.1 line-height, 0.25em tracking): reserved for brand moments; the app itself uses no type above 28px. The GRIDPULSE wordmark lives in the navigation rail at 13px, wide-tracked.
 - **Page title** (700, 20px, 0.08em tracking, uppercase, Orbitron): the `h1` in every `PageHeader`.
 - **Section title** (700, 13px, 0.12em tracking, uppercase, teal, with the glowing tick): `PanelHeader` / `h2`.
 - **Numeric readout** (700, 16–26px, Orbitron): the actual live values in `Stat` tiles and KPI displays — this is the most-repeated type role in the product and should feel like the thing you came to look at.
@@ -142,7 +142,7 @@ Sizes come only from the scale **12 / 13 / 14 / 16 / 20 / 28 px**, with **11px r
 
 ## Layout
 
-The grid is dense-panel, not centered-content: pages are built from a nav-bar-topped column of `Panel` cards arranged in CSS grid (commonly a wide primary column + a ~270px secondary rail on desktop, collapsing to a single column on tablet/mobile). Padding is tight (12–20px page padding, 12–14px panel padding) — the product favors more visible panels over generous breathing room. Hero is the deliberate exception today and is exactly the surface flagged as feeling empty: it drops into a single centered column with `minHeight: 380` of mostly-empty vertical space, which breaks the deck's own density convention rather than expressing it.
+The grid is dense-panel, not centred-content. The shell is fixed: a **navigation rail** on the left (208px with labels at ≥1280px, 64px icons-only from 720px), a **44px status strip** across the top of the content column, and on phones a **56px bottom bar** instead of the rail. Pages start directly under the strip — the first heading sits within 110px of the top at 1440×900 (a Playwright test checks this) — and are built from `Panel` cards in CSS grid: commonly a wide primary column plus a 320–380px secondary column on desktop, collapsing to one column below 1280px. Page padding is 12/16/24px (phone/tablet/desktop), panel padding 16px (12px on phones). The assistant docks as a 380px right panel that pushes content at ≥1024px and becomes a full-screen sheet below that, so nothing ever floats over data.
 
 **The Deck-Density Rule.** A finished page should feel instrumented: multiple live panels visible without scrolling, not one centered idea with room around it. When a surface feels empty, the fix is more real panels/readouts/motion at the deck's existing density — not larger single elements.
 
@@ -153,7 +153,7 @@ GridPulse has no gray drop shadows anywhere. Depth is conveyed two ways: **tonal
 ### Shadow Vocabulary
 - **Live-flash glow** (`box-shadow: 0 0 12px {statusColor}44`): fired on a `Stat` tile when its live value changes — the glow color is always the value's own status color.
 - **Hover-lift glow** (`box-shadow: 0 0 20px {accentColor}44`, paired with `translateY(-2px)`): primary buttons on hover.
-- **Wordmark glow** (`text-shadow: 0 0 30px rgba(0,212,255,0.7), 0 0 60px rgba(0,212,255,0.3)`): reserved for the Hero wordmark — the single strongest glow in the system.
+- **Readout glow** (`text-shadow: 0 0 12px {statusColor}73`): on `Stat` values and the stress gauge figure — the value glows in its own status colour.
 - **Ambient tick glow** (`box-shadow: 0 0 6px {accentColor}`): small accent marks (the `SectionTitle` tick, live-status dots).
 
 ### Named Rules
@@ -161,7 +161,7 @@ GridPulse has no gray drop shadows anywhere. Depth is conveyed two ways: **tonal
 
 ## Shapes
 
-Radii are small and consistent with an instrument-panel feel, not a soft consumer-app feel: buttons and badges sit at 3–4px, panels and cards at 6–8px, and true circles (`50%`) are reserved for status dots, avatar chips, and the decorative rotating rings behind the Hero wordmark. Borders are always 1px, always cyan-tinted at low opacity (`rgba(0,212,255,0.1–0.2)`) at rest, and jump to full-opacity status color on active/focus/hover — the border is a live indicator, not a static outline.
+Radii are small and consistent with an instrument-panel feel, not a soft consumer-app feel: buttons and badges sit at 3–4px, panels and cards at 6–8px, and true circles (`50%`) are reserved for status dots, avatar chips, and gauge rings. Borders are always 1px, always cyan-tinted at low opacity (`rgba(0,212,255,0.1–0.2)`) at rest, and jump to full-opacity status color on active/focus/hover — the border is a live indicator, not a static outline.
 
 ## Components
 
@@ -181,13 +181,16 @@ Radii are small and consistent with an instrument-panel feel, not a soft consume
 - **Internal Padding:** 12–14px standard, 20px for a hero-weight panel.
 
 ### Stat Tile (signature component)
-The most-repeated component in the product — a live numeric readout with label above and unit below, that flashes a status-colored glow and border when its value changes (`live` prop). This is the primary way GridPulse expresses "this number is real and moving," and it is the component most worth reusing more heavily on sparse surfaces like Hero rather than inventing new empty-space fillers.
+The most-repeated component in the product — a live numeric readout with label above and unit below, that flashes a status-colored glow and border when its value changes (`live` prop). This is the primary way GridPulse expresses "this number is real and moving," and it is the first component to reach for on a sparse surface.
 
 ### Section Title (signature component)
 A small cyan-ticked uppercase label (3×14px glowing tick + Orbitron text) that opens every panel section — the deck's recurring "this is a labeled instrument" signature.
 
 ### Navigation
-Sticky top bar, glass background, Orbitron 9px uppercase links with a `[N]` keyboard-shortcut hint prefix; active route gets a filled cyan pill background plus glow. Live kWh ticker and WS-connection dot live in the same bar, reinforcing that navigation itself is a live readout, not just menu chrome.
+Four groups, eight pages: **Home** · **Grid** (City, Stress, Map) · **Insights** (Analytics, Households, My home) · **Community**; Profile lives in the status strip's profile menu. Rail items are 40px rows with a lucide icon, a 14px label and the keyboard shortcut (1–8) in dim Orbitron; the active item gets a cyan tint and a 2px cyan inner edge. On phones, Home and Community are direct tabs; Grid, Insights and More open a bottom sheet listing their pages with one-line descriptions.
+
+### Status strip
+The 44px strip replaces the old briefing and timeline: data-source badge (Simulated / Live feed), grid stress (value + band, links to Stress), open alerts (links to triage), the **shared clock** (Live, or Replay with a scrubber that expands on click and covers the last 24 hours), Trigger event, Search (⌘K), the assistant, notifications and the profile menu (with the My home selector). A one-line **attention banner** appears under it only when stress ≥90% or critical alerts are open, and can be dismissed per condition.
 
 ### Implementation
 
@@ -223,7 +226,8 @@ Primitives live in `src/components/ui/` and are catalogued at `/styleguide` (dev
 - **Do** keep Orbitron for anything numeric, labeled, or titled; keep Inter confined to prose.
 
 ### Don't:
-- **Don't** center a page around one large empty hero block the way the current Hero page does — that's the confirmed anti-pattern, not the standard.
+- **Don't** center a page around one large empty hero block — that's the confirmed anti-pattern (the old Hero page), not the standard.
 - **Don't** use Reward Gold outside the gamification surfaces (Leaderboard, Challenges, Profile, badges).
-- **Don't** introduce a second "display-scale" headline anywhere outside the Hero wordmark — scale up via numeric readouts instead.
+- **Don't** introduce display-scale headlines — page titles are 20px; scale up via numeric readouts instead.
+- **Don't** float anything over page content (chat bubbles, FABs); dock it or put it in the status strip.
 - **Don't** add rounded-full "soft SaaS" shapes to panels or buttons; the instrument-panel radius scale (3–8px) is deliberate.

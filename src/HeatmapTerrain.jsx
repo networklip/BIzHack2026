@@ -14,7 +14,7 @@ import { useSceneActive } from './components/SceneFrame'
 const WIDTH = 12
 const DEPTH = 4
 
-function TerrainMesh({ grid, maxKwh, onHover }) {
+function TerrainMesh({ grid, maxKwh, onHover, reducedMotion }) {
   const meshRef = useRef()
   const springRef = useRef(0)
   const lastRef = useRef(null)
@@ -51,7 +51,7 @@ function TerrainMesh({ grid, maxKwh, onHover }) {
   useEffect(() => () => geometry.dispose(), [geometry])
 
   useFrame((_, delta) => {
-    if (lastRef.current !== grid) { lastRef.current = grid; springRef.current = 0 }
+    if (lastRef.current !== grid) { lastRef.current = grid; springRef.current = reducedMotion ? 0.999 : 0 }
     if (springRef.current >= 1 || !meshRef.current) return
     springRef.current = Math.min(1, springRef.current + delta * 0.9)
     const pos = meshRef.current.geometry.attributes.position.array
@@ -73,23 +73,28 @@ function TerrainMesh({ grid, maxKwh, onHover }) {
   )
 }
 
-export default function HeatmapTerrain({ grid, rowLabels, bloomIntensity = 1.2, dpr = [1, 1.5], label }) {
+export default function HeatmapTerrain({ grid: rawGrid, rowLabels: rawLabels, bloomIntensity = 1.2, dpr = [1, 1.5], label, reducedMotion = false }) {
   const [hover, setHover] = useState(null)
+  // A surface needs a value in every cell, so only complete days are drawn in 3D; today's
+  // partial row (hours after now are unobserved) stays in the 2D grid.
+  const keep = rawGrid.map((row) => row.every((v) => v != null))
+  const grid = useMemo(() => rawGrid.filter((_, d) => keep[d]), [rawGrid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rowLabels = rawLabels.filter((_, d) => keep[d])
   const [frameRef, active] = useSceneActive()
   const maxKwh = Math.max(0.001, ...grid.flat().filter((v) => v != null))
   return (
     <div ref={frameRef} className="relative w-full" style={{ height: 'min(400px, 70vw)', minHeight: 260 }}>
-      <Canvas frameloop={active ? 'always' : 'never'} camera={{ position: [8, 6, 8], fov: 45 }} dpr={dpr}
+      <Canvas frameloop={active ? 'always' : 'never'} camera={{ position: [0, 7.5, 8.5], fov: 42 }} dpr={dpr}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15 }}
         aria-label={label} role="img" style={{ background: 'transparent', touchAction: 'none' }}>
-        <ambientLight intensity={0.45} />
-        <directionalLight position={[5, 10, 5]} intensity={1.1} color={TOKENS.cyan} />
-        <pointLight position={[0, 5, 0]} intensity={0.8} color={TOKENS.teal} />
-        <TerrainMesh grid={grid} maxKwh={maxKwh} onHover={setHover} />
+        {/* Neutral light so the vertex colours read as the same heat scale as the 2D grid. */}
+        <ambientLight intensity={0.85} />
+        <directionalLight position={[3, 10, 6]} intensity={0.9} />
+        <TerrainMesh grid={grid} maxKwh={maxKwh} onHover={setHover} reducedMotion={reducedMotion} />
         {rowLabels.map((l, d) => (
-          <Text key={l + d} position={[-WIDTH / 2 - 0.4, 0, (d / Math.max(1, rowLabels.length - 1) - 0.5) * DEPTH]} fontSize={0.2} color={TOKENS.cyan} anchorX="right">{l}</Text>
+          <Text key={l + d} position={[-WIDTH / 2 - 0.4, 0, (d / Math.max(1, rowLabels.length - 1) - 0.5) * DEPTH]} fontSize={0.26} color={TOKENS.cyan} anchorX="right">{l}</Text>
         ))}
-        {[0, 6, 12, 18, 23].map((h) => <Text key={h} position={[(h / 23 - 0.5) * WIDTH, 0, DEPTH / 2 + 0.5]} fontSize={0.2} color={TOKENS.text} anchorX="center">{`${String(h).padStart(2, '0')}:00`}</Text>)}
+        {[0, 6, 12, 18, 23].map((h) => <Text key={h} position={[(h / 23 - 0.5) * WIDTH, 0, DEPTH / 2 + 0.5]} fontSize={0.26} color={TOKENS.text} anchorX="center">{`${String(h).padStart(2, '0')}:00`}</Text>)}
         <OrbitControls enableDamping dampingFactor={0.05} minDistance={5} maxDistance={28} maxPolarAngle={Math.PI / 2.05} />
         {bloomIntensity > 0 && <EffectComposer><Bloom intensity={bloomIntensity} luminanceThreshold={0.25} luminanceSmoothing={0.9} mipmapBlur /></EffectComposer>}
       </Canvas>

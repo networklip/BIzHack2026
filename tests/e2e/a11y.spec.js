@@ -19,8 +19,15 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
-test('styleguide has no axe violations', async ({ page }) => {
+// /styleguide only exists in dev builds; these tests skip against a production build.
+async function openStyleguide(page) {
   await page.goto('/styleguide')
+  await page.locator('main h1').first().waitFor({ timeout: 15_000 })
+  test.skip(!/styleguide/i.test(await page.locator('main h1').first().innerText()), 'styleguide is dev-only')
+}
+
+test('styleguide has no axe violations', async ({ page }) => {
+  await openStyleguide(page)
   await expect(page.locator('h1')).toContainText('Styleguide')
   for (const tab of ['Controls', 'Readouts', 'Data', 'Overlays']) {
     await page.getByRole('tab', { name: tab }).click()
@@ -29,7 +36,7 @@ test('styleguide has no axe violations', async ({ page }) => {
 })
 
 test('dialog traps focus, closes on Escape and restores focus', async ({ page }) => {
-  await page.goto('/styleguide')
+  await openStyleguide(page)
   await page.getByRole('tab', { name: 'Overlays' }).click()
   const trigger = page.getByRole('button', { name: 'Open dialog' })
   await trigger.click()
@@ -45,7 +52,7 @@ test('dialog traps focus, closes on Escape and restores focus', async ({ page })
 })
 
 test('tabs move with arrow keys', async ({ page }) => {
-  await page.goto('/styleguide')
+  await openStyleguide(page)
   await page.getByRole('tab', { name: 'Controls' }).focus()
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Readouts' })).toBeFocused()

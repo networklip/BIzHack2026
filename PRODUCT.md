@@ -20,15 +20,16 @@ The distinguishing mechanism is showing insight a household's physical electrici
 
 ## Operating Context
 
-- 11 pages/routes: Hero, City Dashboard, Analytics, Heatmap Explorer, Comparison, Household Detail, Efficiency Scorecard, Grid Stress Monitor, Global Grid Globe, Leaderboard, Challenges (plus Profile).
+- 8 pages in four groups: Home; Grid (City, Stress, Map); Insights (Analytics with a Heatmap tab, Households, Household detail at `/household/:id`); Community (Leaderboard and Challenges tabs); plus Profile. Old routes redirect.
+- The viewer has a "My home" household (default HH-06); Home, Community and the assistant personalise to it.
 - India-specific grid constants: ₹/kWh tariff tiers (Standard/Commercial/Industrial/Green/Agricultural), 0.82 kg CO₂/kWh emission factor, IST peak hours 17:00–22:00.
-- Household fleet is a fixed synthetic dataset (`src/data/households.js`) with zones (North/South/East/West), types (Residential/Commercial/Industrial), solar flag, tariff, efficiency score, and behavioral segment.
-- Live data path: `useLiveData` hook connects to a WebSocket (`/ws/live`) and the app proxies `/api` to `VITE_API_URL` (default `http://localhost:8000`) via `vite.config.js`. PDF report generation (`pdfReport.js` + `PDFOverlay.jsx`) and a command palette, onboarding overlay, demo-mode tour, and AI chat bubble are also part of the experience.
+- Household fleet is a fixed synthetic dataset (`src/data/households.js`) with zones (North/South/East/West), types (Residential/Commercial/Industrial), solar flag, tariff, efficiency score, and the behaviour the simulation gives each meter. `src/sim/` turns it into one deterministic hourly world (history, today, live readings, scenarios); `src/ai/` runs the five models on it in the browser.
+- Live data path: the on-device engine is the data source. A WebSocket is strictly opt-in via `VITE_WS_URL`. The only server code is `api/claude.js` (Vercel function) for the assistant; without `CLAUDE_API_KEY` the assistant answers on-device. PDF reports, shareable report links, a command palette, a guided tour, demo scenario triggers and a docked assistant are part of the experience.
 
 ## Capabilities and Constraints
 
-- Confirmed: frontend is fully self-contained React/Vite; household data, AI accuracy percentages, anomaly counts, and forecast values are simulated/generated (deterministic pseudo-random via seeded functions), not measurements from real meters.
-- Undecided / not confirmed: whether a real backend (FastAPI or otherwise) exists and actually serves `/api` and `/ws/live` in any deployment of this project, or whether the WebSocket/proxy config is currently a placeholder integration point with no live server behind it. Do not assume or claim a working real-time backend exists; treat this as open until confirmed.
+- Confirmed: frontend is fully self-contained React/Vite; household readings are simulated (deterministic, seeded per household and calendar day), not measurements from real meters. Model metrics (MAPE, F1, silhouette, bill MAE) are real computations, but they are backtests on that simulated history and must be described that way, never as real-world accuracy.
+- Decided: stay frontend-only. No real-time backend exists; the WebSocket path is an opt-in integration point only. Do not claim a working backend.
 - Terminology: "kWh" for consumption, "effScore"/efficiency score (0–100, green ≥71, amber 40–70, critical <40), "grid stress %" for load, "gridPulse" for the live aggregate snapshot object.
 
 ## Evidence on Hand

@@ -109,7 +109,7 @@ export default function PageCity() {
       </div>
 
       <div className="grid xl:grid-cols-[minmax(0,1fr)_320px] gap-4">
-        <Panel padded={false} className="overflow-hidden">
+        <Panel padded={false} className="overflow-hidden self-start">
           {meters.length === 0 ? (
             <EmptyState title="No meters match" message="This zone, type and city combination has no meters." action={<Button onClick={resetFilters}>Clear filters</Button>} />
           ) : view === '3d' ? (

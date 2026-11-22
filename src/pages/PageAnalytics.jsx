@@ -180,7 +180,7 @@ function Heatmap({ T, scenarios }) {
         {mode === '3d' && webgl ? (
           <ErrorBoundary label="3D terrain" fallback={<ThreeDFallback label="3D terrain" onUseList={() => setMode('2d')} />}>
             <Suspense fallback={<Skeleton height={360} label="Loading the 3D terrain" />}>
-              <HeatmapTerrain grid={grid} rowLabels={labels} bloomIntensity={visual.bloomIntensity * (quality.bloomIntensity / 1.1) * 0.8} dpr={quality.dpr} label={`3D terrain of hourly kWh for ${scope === 'fleet' ? 'the fleet' : scope}, last 7 days and today`} />
+              <HeatmapTerrain grid={grid} rowLabels={labels} reducedMotion={visual.reducedMotion || quality.reducedMotion} bloomIntensity={visual.bloomIntensity * (quality.bloomIntensity / 1.1) * 0.5} dpr={quality.dpr} label={`3D terrain of hourly kWh for ${scope === 'fleet' ? 'the fleet' : scope}, last 7 complete days`} />
             </Suspense>
           </ErrorBoundary>
         ) : (

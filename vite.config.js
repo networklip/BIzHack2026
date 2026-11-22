@@ -50,6 +50,9 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            // Rollup otherwise co-locates Vite's preload helper with three.js (which uses it too),
+            // making every route download three-vendor. Keep it in its own tiny chunk.
+            if (id.includes('vite/preload-helper') || id.includes('commonjsHelpers')) return 'runtime'
             if (THREE_VENDOR_PACKAGES.some(pkg => id.includes(`node_modules/${pkg}/`))) return 'three-vendor'
           },
         },

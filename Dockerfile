@@ -2,16 +2,14 @@
 FROM node:20-alpine AS build
 WORKDIR /app
 
-# Declare build-time args (Vite bakes VITE_* vars at build, not runtime)
-ARG VITE_API_URL=http://localhost:8000
+# Optional: a live meter WebSocket. Vite bakes VITE_* vars in at build time.
+# Without it the on-device simulator is the data source (the default).
+ARG VITE_WS_URL=
+ENV VITE_WS_URL=$VITE_WS_URL
 
-# Make them available to the Vite build process as environment variables
-ENV VITE_API_URL=$VITE_API_URL
-
-# Note: AI features (chat, insights, PDF summaries) call /api/claude, a serverless
-# function that isn't present in this static nginx image — they fall back to
-# simulated responses here. Deploy to Vercel with a server-side CLAUDE_API_KEY
-# (never VITE_-prefixed) to enable live Claude responses.
+# The AI assistant's Claude proxy (api/claude.js) is a Vercel function and is not part of
+# this static image; the app detects that and answers on-device. Deploy to Vercel with a
+# server-side CLAUDE_API_KEY (never VITE_-prefixed) for Claude answers.
 
 COPY package*.json ./
 RUN npm ci --prefer-offline

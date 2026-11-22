@@ -27,7 +27,9 @@ let probe = null
 /** One GET per session: `{ available }` from the proxy, or HTML/404 from a static host. */
 export function probeAIBackend() {
   if (!probe) {
-    probe = fetch('/api/claude', { method: 'GET', headers: { Accept: 'application/json' } })
+    // Accept */* too: static hosts then answer with their SPA page (handled as "not available")
+    // instead of a 404 the browser would log as a console error.
+    probe = fetch('/api/claude', { method: 'GET', headers: { Accept: 'application/json, */*;q=0.5' } })
       .then(async (res) => {
         const json = (res.headers.get('content-type') || '').includes('application/json') ? await res.json() : null
         if (!res.ok || !json?.available) markUnavailable()

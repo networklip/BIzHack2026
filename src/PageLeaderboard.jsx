@@ -6,7 +6,8 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useGridStore } from './store'
 import { HOUSEHOLDS } from './data/households'
 import { EMISSION_FACTOR } from './constants'
-import { getHourly, getIstHour, profileShare, monthlyBill } from './utils/gridMath'
+import { getHourly, getIstHour, profileShare, monthlyBill, effColor } from './utils/gridMath'
+import { efficiencyBand } from './sim/status'
 import { Chip } from './components/ui/Chip'
 
 const WEEKLY_STATS = {
@@ -27,11 +28,9 @@ const WEEKLY_STATS = {
   'HH-15': { weeklyChange: -5, improved: -9 },
 }
 
+// One efficiency scale (src/sim/status.js); the leaderboard maps its bands to status chips.
 function scoreToStatus(score) {
-  if (score < 40) return 'critical'
-  if (score < 55) return 'warning'
-  if (score < 65) return 'caution'
-  return 'active'
+  return { good: 'active', fair: 'caution', poor: 'critical' }[efficiencyBand(score).key]
 }
 
 const HH = HOUSEHOLDS.map((h, idx) => {
@@ -102,7 +101,7 @@ function sortRows(rows, col, dir) {
   })
 }
 
-const scoreColor = s => (s >= 80 ? '#00ff88' : s >= 60 ? '#00d4ff' : s >= 40 ? '#ffaa00' : '#ff4444')
+const scoreColor = s => effColor(s)
 
 function PodiumBlock({ rank, household, animating, value, unit }) {
   const heights = { 1: 120, 2: 88, 3: 64 }

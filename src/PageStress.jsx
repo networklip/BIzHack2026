@@ -15,6 +15,7 @@ import { SectionTitle } from './components/ui/SectionTitle'
 import { Chip, ghostButtonStyle } from './components/ui/Chip'
 import { EmptyState } from './components/ErrorBoundary'
 import { toast } from './hooks/useToast'
+import { alertTime } from './store/alertSlice'
 
 const GAUGE_START = -135
 const GAUGE_RANGE = 270
@@ -227,7 +228,7 @@ export default function PageStress() {
                           : a.hh || 'ALL'}
                         <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 3, background: `${statusColor}22`, border: `1px solid ${statusColor}55`, color: statusColor, textTransform: 'uppercase' }}>{status}</span>
                       </span>
-                      <span style={{ fontSize: 10, color: 'rgba(224,244,255,0.4)', flexShrink: 0 }}>{a.time || '--:--'}</span>
+                      <span style={{ fontSize: 10, color: 'rgba(224,244,255,0.4)', flexShrink: 0 }}>{alertTime(a)}</span>
                     </div>
                     <div style={{ fontSize: 11, color: 'rgba(224,244,255,0.75)' }}>{a.message || 'No message'}</div>
                     <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>

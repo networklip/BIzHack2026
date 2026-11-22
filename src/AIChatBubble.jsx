@@ -9,6 +9,7 @@ import { HOUSEHOLDS } from './data/households'
 import { askClaude, isAIBackendAvailable, onAIBackendChange } from './utils/aiClient'
 import { simulateAIResponse } from './utils/aiFallback'
 import { mergeSettings } from './store/uiSlice'
+import { alertTime } from './store/alertSlice'
 
 const PAGE_SUGGESTIONS = {
   hero: ['What does each AI model do?', "What's the grid stress right now?", 'Start the tour'],
@@ -105,7 +106,7 @@ export default function AIChatBubble() {
     if (!criticals.length && stress <= 75) return
     proactiveDone.current = true
     const message = criticals[0]
-      ? `⚠️ ${criticals.length} critical alert${criticals.length > 1 ? 's' : ''} open. Most recent: ${criticals[0].hh} — ${criticals[0].message} at ${criticals[0].time}. Ask me "show anomalies" or say "open stress" to triage.`
+      ? `⚠️ ${criticals.length} critical alert${criticals.length > 1 ? 's' : ''} open. Most recent: ${criticals[0].hh} — ${criticals[0].message} at ${alertTime(criticals[0])}. Ask me "show anomalies" or say "open stress" to triage.`
       : `🔴 Grid stress is high at ${Math.round(stress)}%. Ask "which loads should we shed?" for a recommendation.`
     // Not tied to this effect's cleanup: kpis update every few seconds and would cancel it.
     proactiveTimer.current = setTimeout(() => {

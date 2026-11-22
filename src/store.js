@@ -4,7 +4,7 @@
  */
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { createUISlice, mergeSettings } from './store/uiSlice'
+import { createUISlice, mergeSettings, DEFAULT_FILTERS } from './store/uiSlice'
 import { createDataSlice, mergeKpis } from './store/dataSlice'
 import { createAlertSlice, makeAlert } from './store/alertSlice'
 
@@ -61,13 +61,13 @@ export const useGridStore = create(
           : currentState.alerts
         
         // Using DEFAULT values directly to ensure no undefined property errors
-        const DEFAULT_FILTERS = { zone: 'all', type: 'all', hour: 14, date: null }
+        const { date: _legacyDate, ...savedFilters } = source.filters || currentState.filters
         // Light theme was retired (DESIGN.md is dark-only); ignore any persisted value.
         const { theme: _legacyTheme, ...rest } = source
         return {
           ...currentState,
           ...rest,
-          filters: { ...DEFAULT_FILTERS, ...(source.filters || currentState.filters) },
+          filters: { ...DEFAULT_FILTERS, ...savedFilters },
           kpis: mergeKpis(source.kpis || currentState.kpis),
           settings: mergeSettings(source.settings || currentState.settings),
           alerts,
@@ -79,6 +79,8 @@ export const useGridStore = create(
         selectedHousehold: s.selectedHousehold,
         timelineMode: s.timelineMode,
         onboardingSeen: s.onboardingSeen,
+        myHousehold: s.myHousehold,
+        scenarios: s.scenarios,
         focusedCityId: s.focusedCityId,
         joinedChallenges: s.joinedChallenges,
         reportsGenerated: s.reportsGenerated,

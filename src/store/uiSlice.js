@@ -1,7 +1,7 @@
 import { pageToPath, pathToPage } from './navigation'
-import { getIstHour } from '../utils/gridMath'
+import { istHour as getIstHour } from '../sim/clock'
 
-const DEFAULT_FILTERS = { zone: 'all', type: 'all', hour: 14, date: null }
+export const DEFAULT_FILTERS = { zone: 'all', type: 'all', hour: getIstHour() }
 
 export const DEFAULT_SETTINGS = {
   defaultPage: 'hero',
@@ -70,6 +70,9 @@ export const createUISlice = (set, get) => ({
   },
 
   // Household
+  // "My home": the household the viewer identifies as (personal views use it).
+  myHousehold: 'HH-06',
+  setMyHousehold: (id) => set({ myHousehold: id }),
   selectedHousehold: null,
   setSelectedHousehold: (hh) => set({ selectedHousehold: hh }),
   openHousehold: (idx) => {

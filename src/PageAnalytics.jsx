@@ -123,7 +123,7 @@ export default function PageAnalytics() {
           <div style={{ height: 170 }}>
             <Line data={{
               labels: HOURS, datasets: [
-                { label: 'Actual', data: FLEET_HOURLY, borderColor: '#00d4ff', borderWidth: 2, fill: false, pointRadius: HOURS.map((_, i) => (i === nowHour ? 4 : 0)), pointBackgroundColor: '#fff', tension: 0.4 },
+                { label: 'Actual (observed)', data: FLEET_FORECAST.observed, borderColor: '#00d4ff', borderWidth: 2, fill: false, pointRadius: HOURS.map((_, i) => (i === nowHour ? 4 : 0)), pointBackgroundColor: '#fff', tension: 0.4 },
                 { label: 'AI Forecast', data: FLEET_FORECAST.forecast, borderColor: '#00ffcc', borderWidth: 1.5, fill: false, pointRadius: 0, tension: 0.4, borderDash: [4, 3] },
                 { label: 'Upper', data: FLEET_FORECAST.upper, borderColor: 'transparent', fill: '+1', backgroundColor: 'rgba(0,255,204,0.08)', pointRadius: 0 },
                 { label: 'Lower', data: FLEET_FORECAST.lower, borderColor: 'transparent', fill: false, pointRadius: 0 },

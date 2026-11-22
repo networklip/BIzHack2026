@@ -4,6 +4,7 @@
  * so the offline assistant is still grounded — it just can't handle open-ended questions.
  */
 import { HOUSEHOLDS as HH } from '../data/households'
+import { alertTime } from '../store/alertSlice'
 import { TARIFF_RATES, INDIA_PEAK_HOURS, EMISSION_FACTOR } from '../constants'
 import { monthlyBill, cheapestTariff, FLEET_PEAK_HOUR, FLEET_HOURLY, FLEET_FORECAST, getIstHour, DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from './gridMath'
 
@@ -115,7 +116,7 @@ export function simulateAIResponse(text, context, prefs = {}) {
     if (!openAlerts.length) return 'No open alerts right now — the anomaly model has nothing pending. New spikes from the meter feed will appear in the Grid Stress alert feed.'
     const crit = openAlerts.filter(a => a.severity === 'critical')
     const lead = crit[0] || openAlerts[0]
-    return `${openAlerts.length} open alert${openAlerts.length > 1 ? 's' : ''} (${crit.length} critical). Most urgent: ${lead.hh} — ${lead.message} at ${lead.time}. Today the forecast model also flagged ${FLEET_FORECAST.anomalyCount} anomalous fleet hour${FLEET_FORECAST.anomalyCount === 1 ? '' : 's'}. Say "open stress" to triage.`
+    return `${openAlerts.length} open alert${openAlerts.length > 1 ? 's' : ''} (${crit.length} critical). Most urgent: ${lead.hh} — ${lead.message} at ${alertTime(lead)}. Today the forecast model also flagged ${FLEET_FORECAST.anomalyCount} anomalous fleet hour${FLEET_FORECAST.anomalyCount === 1 ? '' : 's'}. Say "open stress" to triage.`
   }
   if (/stress|load|capacity|overload|peak/.test(t)) {
     const hour = getIstHour()

@@ -7,7 +7,6 @@ import { Bar, Line } from 'react-chartjs-2'
 import { useGridStore } from './store'
 import { useViewport } from './hooks/useViewport'
 import { HOUSEHOLDS as HH } from './data/households'
-import { TARIFF_RATES } from './constants'
 import { CHART_DEFAULTS } from './utils/chartConfig'
 import { getHourly, effColor, typeColor, monthlyBill } from './utils/gridMath'
 import { Panel } from './components/ui/Panel'
@@ -124,7 +123,7 @@ export default function PageComparison() {
                     return (
                       <div key={idx} style={{ borderLeft: `3px solid ${COMPARE_COLORS[ci]}`, padding: '4px 10px', fontSize: 11, color: 'rgba(224,244,255,0.75)' }}>
                         <div style={{ fontFamily: 'Orbitron,monospace', fontSize: 10, color: COMPARE_COLORS[ci] }}>{hh.id}</div>
-                        <div>{daily.toFixed(0)} kWh/day · ₹{(daily * 30 * (TARIFF_RATES[hh.tariff] ?? 5.5)).toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo</div>
+                        <div>{daily.toFixed(0)} kWh/day · ₹{monthlyBill(idx).toLocaleString('en-IN')}/mo</div>
                         <div>Score <span style={{ color: effColor(hh.effScore) }}>{hh.effScore}</span> · {hh.segment}</div>
                       </div>
                     )

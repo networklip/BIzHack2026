@@ -12,6 +12,10 @@ import { useFocusTrap, IconButton, Badge, cx } from '../components/ui'
 import { isAIBackendAvailable, onAIBackendChange, probeAIBackend } from '../utils/aiClient'
 import { msToT, viewTime } from '../sim/clock'
 import { activeScenarios } from '../sim/scenarios'
+import { formatRelative, splitT } from '../sim/clock'
+import { HOUSEHOLDS } from '../data/households'
+import { dailyKwh, bill } from '../sim/selectors'
+import { forecastModel, forecastToday, streamDetectorScores, clustering, billEstimatorScores, peakForecast } from '../ai/models'
 import { streamChat } from './aiChat'
 import { Markdown } from './Markdown'
 
@@ -45,6 +49,23 @@ export function buildContext(state) {
     openAlerts: state.alerts.filter(isOpen).slice(0, 6).map(({ hh, type, severity, message }) => ({ hh, type, severity, message })),
     scenarios: state.scenarios,
     activeScenarios: activeScenarios(state.scenarios, msToT(state.clockMs)).map((s) => s.type),
+    timeIst: `${formatRelative(T, msToT(state.clockMs))} IST`,
+    households: HOUSEHOLDS.map((h, i) => ({ id: h.id, name: h.name, type: h.type, zone: h.zone, city: h.city, kwhPerDay: Math.round(dailyKwh(i)), billPerMonth: bill(i), effScore: h.effScore, tariff: h.tariff, solar: h.solar })),
+    models: modelSummary(T, state.scenarios),
+  }
+}
+
+function modelSummary(T, scenarios) {
+  const { day, hour } = splitT(T)
+  const f = forecastToday(T, scenarios)
+  const next = (hour + 1) % 24
+  return {
+    forecastMapePct: forecastModel(day).mape,
+    nextHourFleetKwh: f.upcoming[next] ?? f.dayAhead[next],
+    peakHour: peakForecast(T, scenarios).peakHour,
+    anomalyF1: streamDetectorScores().f1,
+    silhouette: clustering(day).silhouette,
+    billMaeRupees: billEstimatorScores(day).maeRupees,
   }
 }
 

@@ -58,7 +58,7 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/drei'] },
     test: {
       environment: 'node',
-      include: ['src/**/*.test.js'],
+      include: ['src/**/*.test.js', 'api/**/*.test.js'],
     },
   }
 })

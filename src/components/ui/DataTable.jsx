@@ -78,7 +78,7 @@ export function DataTable({ columns, rows, rowKey = 'id', caption, initialSort, 
   }
 
   return (
-    <div className="overflow-auto" style={{ maxHeight }}>
+    <div className="relative overflow-auto" style={{ maxHeight }}>
       <table className="gp-table">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>

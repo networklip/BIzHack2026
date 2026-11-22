@@ -5,17 +5,17 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Radio, History, Play, Pause, ChevronLeft, ChevronRight, MessageSquare, Bell, Search, UserCircle, Siren, AlertTriangle, X, PlayCircle, Keyboard, Settings, Palette } from 'lucide-react'
+import { Radio, History, Play, Pause, ChevronLeft, ChevronRight, MessageSquare, Bell, Search, UserCircle, Siren, AlertTriangle, X, PlayCircle, Keyboard, Settings, Palette, CloudLightning } from 'lucide-react'
 import { useGridStore } from '../store'
 import { useViewTime } from '../sim/useSim'
 import { stressBand } from '../sim/status'
 import { stressAt } from '../sim/selectors'
-import { formatRelative, formatClock } from '../sim/clock'
+import { formatRelative, formatClock, msToT } from '../sim/clock'
+import { SCENARIO_TYPES, activeScenarios } from '../sim/scenarios'
 import { HOUSEHOLDS } from '../data/households'
 import { isOpen } from '../store/alertSlice'
 import { PAGE_META } from './nav'
-import { Badge, IconButton, Button, Select, cx } from '../components/ui'
-import { Wordmark } from './Navigation'
+import { Badge, IconButton, Button, Select, cx, toast } from '../components/ui'
 
 /** Close a popover on outside click or Escape, returning focus to its trigger. */
 function useDismiss(open, close, refs) {
@@ -167,17 +167,62 @@ export function StatusStrip({ phone }) {
   const s = useGridStore.getState
   return (
     <header className="sticky top-0 z-30 h-11 flex items-center gap-1 sm:gap-2 px-2 sm:px-4 border-b border-line bg-void/90 backdrop-blur" aria-label="Status">
-      {phone && <Wordmark compact />}
       {!phone && <DataSourceBadge />}
       <StressReadout compact={phone} />
       <AlertsReadout compact={phone} />
       <ClockControl compact={phone} />
       <div className="flex-1" />
+      <EventMenu compact={phone} />
       {!phone && <Button variant="ghost" size="sm" icon={Search} onClick={() => s().setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K">Search <kbd className="text-dim tracking-normal">⌘K</kbd></Button>}
       <IconButton icon={MessageSquare} label={chatOpen ? 'Close the AI assistant' : 'Open the AI assistant'} aria-expanded={chatOpen} tone={chatOpen ? 'cyan' : 'teal'} variant={chatOpen ? 'primary' : 'ghost'} onClick={() => s().setChatOpen(!chatOpen)} />
       {!phone && <IconButton icon={Bell} label={`Notifications${unread ? ` (${unread} unread)` : ''}`} badge={unread} onClick={() => s().setNotifDrawerOpen(true)} />}
       <ProfileMenu />
     </header>
+  )
+}
+
+/**
+ * "Trigger event" — the demo scenario injector, reachable from every page. Each event
+ * perturbs the simulation for a few minutes; detection, alerts, the banner and the
+ * load-shedding planner respond on their own.
+ */
+function EventMenu({ compact }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef(null)
+  const pop = useRef(null)
+  const scenarios = useGridStore((s) => s.scenarios)
+  const clockMs = useGridStore((s) => s.clockMs)
+  const st = useGridStore.getState
+  const nowT = msToT(clockMs)
+  const running = activeScenarios(scenarios, nowT)
+  const close = (refocus) => { setOpen(false); if (refocus) btn.current?.focus() }
+  useDismiss(open, close, [btn, pop])
+  return (
+    <div className="relative">
+      {compact
+        ? <IconButton ref={btn} icon={CloudLightning} label={`Trigger a demo event${running.length ? ` (${running.length} running)` : ''}`} tone="warn" variant={running.length ? 'primary' : 'ghost'} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)} />
+        : <Button ref={btn} size="sm" tone="warn" variant={running.length ? 'primary' : 'ghost'} icon={CloudLightning} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>{running.length ? `${running.length} event${running.length > 1 ? 's' : ''} running` : 'Trigger event'}</Button>}
+      <Popover open={open} popRef={pop} label="Demo events" align="right" className="w-[min(340px,calc(100vw-24px))]">
+        <div className="gp-label mb-1">Demo events</div>
+        <p className="gp-caption mb-3">Perturbs the simulation for a few minutes. Watch the detector raise alerts, then resolve them when the event ends.</p>
+        <ul className="grid gap-2">
+          {Object.entries(SCENARIO_TYPES).map(([type, sc]) => {
+            const on = running.find((r) => r.type === type)
+            return (
+              <li key={type} className={cx('gp-panel p-2 flex items-center gap-2', on && 'tone-warn border-tone')}>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm text-ink">{sc.label}</span>
+                  <span className="block gp-caption">{on ? `${Math.max(1, Math.ceil((on.endT - nowT) * 60))} min left` : `${sc.minutes} min · ${sc.summary}`}</span>
+                </span>
+                {on
+                  ? <Button size="sm" variant="ghost" onClick={() => st().endScenario(on.id)}>End</Button>
+                  : <Button size="sm" tone="warn" onClick={() => { st().triggerScenario(type); setOpen(false); toast.warning(`${sc.label} started — alerts follow within seconds`) }}>Start</Button>}
+              </li>
+            )
+          })}
+        </ul>
+      </Popover>
+    </div>
   )
 }
 

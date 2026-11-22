@@ -37,7 +37,7 @@ export function probeAIBackend() {
   return probe
 }
 
-export async function askClaude({ system, messages, purpose = 'chat', timeoutMs = 20000 }) {
+export async function askClaude({ messages, purpose = 'report', timeoutMs = 20000 }) {
   await probeAIBackend()
   if (backendUnavailable) throw new Error('AI backend unavailable')
 
@@ -47,7 +47,7 @@ export async function askClaude({ system, messages, purpose = 'chat', timeoutMs 
     const res = await fetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ system, messages, purpose }),
+      body: JSON.stringify({ messages, purpose }), // the server owns the system prompt
       signal: controller.signal,
     })
     // 404/405/503 mean "no proxy here" (static host or no key) — stop trying this session.

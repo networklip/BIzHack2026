@@ -166,7 +166,7 @@ function Heatmap({ T, scenarios }) {
   const webgl = hasWebGL()
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4 min-w-0">
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor="heat-scope" className="text-sm text-muted">Show</label>
         <Select id="heat-scope" value={scope} onChange={setScope} options={[{ value: 'fleet', label: 'Whole fleet' }, ...HH.map((h) => ({ value: h.id, label: `${h.id} · ${h.name}` }))]} />
@@ -184,7 +184,7 @@ function Heatmap({ T, scenarios }) {
             </Suspense>
           </ErrorBoundary>
         ) : (
-          <div className="overflow-x-auto" role="region" aria-label="Hourly heatmap grid (scrolls sideways on small screens)" tabIndex={0} /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard-focusable */>
+          <div className="relative overflow-x-auto" role="region" aria-label="Hourly heatmap grid (scrolls sideways on small screens)" tabIndex={0} /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard-focusable */>
             <table className="w-full border-separate" style={{ borderSpacing: 2, minWidth: 560 }}>
               <caption className="sr-only">Hourly kWh by day</caption>
               <thead><tr><th scope="col" className="sr-only">Day</th>{HOUR_LABELS.map((l, h) => <th key={l} scope="col" className="gp-caption font-normal">{h % 3 === 0 ? l.slice(0, 2) : <span className="sr-only">{l}</span>}</th>)}</tr></thead>

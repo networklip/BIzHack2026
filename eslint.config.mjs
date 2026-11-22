@@ -43,6 +43,11 @@ export default [
   },
   {
     files: ['api/**/*.js'],
+    ignores: ['api/**/*.test.js'],
     languageOptions: { sourceType: 'commonjs' },
+  },
+  {
+    files: ['api/**/*.test.js'],
+    languageOptions: { sourceType: 'module', globals: { ...globals.node } },
   },
 ]

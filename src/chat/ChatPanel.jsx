@@ -8,7 +8,8 @@ import { Send, X, Trash2, Square, Sparkles, Cpu, CheckCircle2 } from 'lucide-rea
 import { useGridStore } from '../store'
 import { mergeSettings } from '../store/uiSlice'
 import { isOpen } from '../store/alertSlice'
-import { useFocusTrap, IconButton, Badge, cx } from '../components/ui'
+import { SUGGESTIONS } from './suggestions'
+import { useFocusTrap, IconButton, Badge, toast, cx } from '../components/ui'
 import { isAIBackendAvailable, onAIBackendChange, probeAIBackend } from '../utils/aiClient'
 import { msToT, viewTime } from '../sim/clock'
 import { activeScenarios } from '../sim/scenarios'
@@ -18,16 +19,6 @@ import { dailyKwh, bill } from '../sim/selectors'
 import { forecastModel, forecastToday, streamDetectorScores, clustering, billEstimatorScores, peakForecast } from '../ai/models'
 import { streamChat } from './aiChat'
 import { Markdown } from './Markdown'
-
-const SUGGESTIONS = {
-  home: ['How can my home save money?', 'When should I run the washing machine?', 'Trigger a heatwave'],
-  city: ['Which meter is drawing the most?', 'Filter to the North zone', 'Replay at 7 pm'],
-  stress: ['Show anomalies', 'What is the grid stress?', 'Trigger a feeder fault'],
-  analytics: ['How accurate are the models?', 'Explain the clusters', 'What is the forecast for next hour?'],
-  household: ['How can this household save money?', 'When should I charge the EV?', 'Open HH-13'],
-  community: ['Who is the most efficient?', 'Which household is least efficient?'],
-  default: ['How can my home save money?', 'Which household is least efficient?', 'Trigger a heatwave'],
-}
 
 let seq = 0
 const newMsg = (role, content, extra = {}) => ({ id: `${Date.now().toString(36)}-${++seq}`, role, content, timestamp: new Date().toISOString(), ...extra })
@@ -153,6 +144,13 @@ export default function ChatPanel({ docked }) {
     }
   }
 
+  function clear() {
+    abortRef.current?.abort() // an answer still arriving has nowhere to go
+    const previous = useGridStore.getState().chatHistory.filter((m) => m.content && !m.streaming)
+    useGridStore.getState().clearChat()
+    if (previous.length) toast.info('Conversation cleared', { action: { label: 'Undo', onClick: () => useGridStore.setState((s) => ({ chatHistory: [...previous, ...s.chatHistory] })) } })
+  }
+
   if (!open) return null
   const suggestions = SUGGESTIONS[currentPage] || SUGGESTIONS.default
   const hasUser = history.some((m) => m.role === 'user')
@@ -174,7 +172,7 @@ export default function ChatPanel({ docked }) {
           {online !== null && <Badge tone={online ? 'good' : 'warn'} icon={online ? Sparkles : Cpu} title={online ? 'Answers stream from Claude via the server proxy' : 'Claude isn’t configured here — answering on-device from dashboard data'}>{online ? 'Claude' : 'On-device'}</Badge>}
         </div>
         <div className="flex gap-1">
-          {history.length > 0 && <IconButton icon={Trash2} label="Clear conversation" onClick={() => useGridStore.getState().clearChat()} />}
+          {history.length > 0 && <IconButton icon={Trash2} label="Clear conversation" onClick={clear} />}
           <IconButton icon={X} label="Close the assistant" onClick={() => setOpen(false)} />
         </div>
       </div>

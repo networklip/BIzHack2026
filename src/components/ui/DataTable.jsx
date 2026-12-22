@@ -1,17 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { useViewport } from '../../hooks/useViewport'
-import { EmptyState, cx } from './primitives'
+import { EmptyState, IconButton, Select, cx } from './primitives'
 
 /**
  * Sortable table with a sticky header that becomes a stack of cards under 720px, so phones
- * never scroll sideways. Columns: { key, label, render?, sortValue?, align?, primary?, hideOnCard? }.
+ * never scroll sideways. Columns: { key, label, render?, sortValue?, align?, primary?, hideOnCard?, cardFooter? }.
+ * `cardFooter: true` puts a column's control under the card, outside its clickable area.
  * Rows are activated with click or Enter when `onRowClick` is set.
  */
 export function DataTable({ columns, rows, rowKey = 'id', caption, initialSort, onRowClick, selectedKey, empty, rowLabel, maxHeight }) {
   const { width } = useViewport()
   const cards = width < 720
   const [sort, setSort] = useState(initialSort || null)
+  const sortId = useId()
 
   const sorted = useMemo(() => {
     if (!sort) return rows
@@ -38,12 +40,12 @@ export function DataTable({ columns, rows, rowKey = 'id', caption, initialSort, 
     const primary = columns.find((c) => c.primary) || columns[0]
     return (
       <div>
-        {sort && (
-          <div className="flex items-center gap-2 mb-2">
-            <span className="gp-caption">Sorted by {columns.find((c) => c.key === sort.key)?.label}</span>
-            <button type="button" className="gp-sort" onClick={() => setSort((s) => ({ ...s, dir: -s.dir }))} aria-label="Reverse sort order">
-              {sort.dir === 1 ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-            </button>
+        {rows.length > 3 && (
+          <div className="flex items-center gap-2 mb-3">
+            <label htmlFor={sortId} className="gp-caption">Sort by</label>
+            <Select id={sortId} className="flex-1" value={sort?.key || ''} onChange={(k) => (k ? toggle(k) : setSort(null))}
+              options={[...(initialSort ? [] : [{ value: '', label: 'Default order' }]), ...columns.filter((c) => c.sortable !== false).map((c) => ({ value: c.key, label: c.label }))]} />
+            {sort && <IconButton icon={sort.dir === 1 ? ArrowUp : ArrowDown} label={`${sort.dir === 1 ? 'Lowest' : 'Highest'} first. Reverse the order`} onClick={() => setSort((s) => ({ ...s, dir: -s.dir }))} />}
           </div>
         )}
         <ul className="grid gap-2" aria-label={caption}>
@@ -53,7 +55,7 @@ export function DataTable({ columns, rows, rowKey = 'id', caption, initialSort, 
               <>
                 <div className="flex items-center justify-between gap-2 mb-2">{cell(primary, row)}</div>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                  {columns.filter((c) => c !== primary && !c.hideOnCard).map((c) => (
+                  {columns.filter((c) => c !== primary && !c.hideOnCard && !c.cardFooter).map((c) => (
                     <div key={c.key} className="min-w-0">
                       <dt className="gp-label">{c.label}</dt>
                       <dd className="text-sm text-ink break-words">{cell(c, row)}</dd>
@@ -63,12 +65,13 @@ export function DataTable({ columns, rows, rowKey = 'id', caption, initialSort, 
               </>
             )
             return (
-              <li key={key}>
+              <li key={key} className={cx('gp-panel', selectedKey === key && 'border-line-strong')}>
                 {onRowClick ? (
-                  <div role="button" tabIndex={0} aria-label={rowLabel ? rowLabel(row) : undefined} aria-pressed={selectedKey === key ? true : undefined} onClick={() => activate(row)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(row) } }} className={cx('gp-panel gp-panel-pad block w-full text-left cursor-pointer', selectedKey === key && 'border-line-strong')}>{body}</div>
+                  <div role="button" tabIndex={0} aria-label={rowLabel ? rowLabel(row) : undefined} aria-pressed={selectedKey === key ? true : undefined} onClick={() => activate(row)} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(row) } }} className="gp-panel-pad block w-full text-left cursor-pointer">{body}</div>
                 ) : (
-                  <div className="gp-panel gp-panel-pad">{body}</div>
+                  <div className="gp-panel-pad">{body}</div>
                 )}
+                {columns.filter((c) => c.cardFooter).map((c) => <div key={c.key} className="border-t border-line px-3">{cell(c, row)}</div>)}
               </li>
             )
           })}

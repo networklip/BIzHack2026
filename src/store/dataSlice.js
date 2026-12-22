@@ -82,7 +82,8 @@ export const createDataSlice = (set, get) => ({
       return { scenarios: st.scenarios.map((x) => (x.id === id && x.endT > nowT ? { ...x, endT: nowT } : x)) }
     }),
 
-  // Export — honours the Profile → Data & Export settings. Returns the number of rows written.
+  // Export — honours the Profile → Data & Export settings. Returns the number of
+  // rows written; with none, no file is downloaded.
   exportData: (formatOverride) => {
     const settings = mergeSettings(get().settings)
     const format = formatOverride || settings.export.format
@@ -93,6 +94,7 @@ export const createDataSlice = (set, get) => ({
       if (!settings.export.includeAnomalies && a.type === 'ANOMALY') return false
       return true
     })
+    if (!rows.length) return 0 // an empty file helps nobody; callers say so instead
     const stamp = new Date().toISOString().split('T')[0]
     const base = `${(settings.export.brandingName || 'GridPulse').replace(/[^\w-]+/g, '_')}_Alerts_${stamp}`
 

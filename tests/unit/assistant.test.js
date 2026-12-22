@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { localAnswer } from '../../src/chat/localAssistant'
 import { T } from './helpers'
+import { SUGGESTIONS } from '../../src/chat/suggestions'
 
 const ctx = { T, scenarios: [], openAlerts: [], myHousehold: 'HH-06' }
 const sseBody = (chunks) => new ReadableStream({ start(c) { const e = new TextEncoder(); chunks.forEach((x) => c.enqueue(e.encode(x))); c.close() } })
@@ -23,6 +24,16 @@ describe('on-device answers', () => {
   it('does not start an event just because a word matches', () => {
     expect(localAnswer('start tracking my meter', ctx).actions.filter((a) => a.name === 'trigger_scenario')).toEqual([])
     expect(localAnswer('run the numbers on solar savings', ctx).actions).toEqual([])
+  })
+  it.each([...new Set(Object.values(SUGGESTIONS).flat())])('answers its own suggestion "%s"', (q) => {
+    expect(localAnswer(q, ctx).text).not.toMatch(/^I answer from/)
+  })
+  it('understands plain questions', () => {
+    expect(localAnswer('Which meter is drawing the most?', ctx).text).toMatch(/^Drawing the most/)
+    expect(localAnswer('How much did I use today?', ctx).text).toContain('HH-06')
+    expect(localAnswer('Compare households', ctx).actions).toEqual([{ name: 'navigate', input: { page: 'households' } }])
+    expect(localAnswer('Open the heatmap', ctx).actions).toEqual([{ name: 'navigate', input: { page: 'heatmap' } }])
+    expect(localAnswer('stop', ctx).text).not.toMatch(/efficien.*#1|most efficient/i)
   })
   it('answers with the household’s own figures', () => {
     expect(localAnswer('How can my home save money?', ctx).text).toContain('₹17,161')

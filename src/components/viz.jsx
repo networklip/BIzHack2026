@@ -37,7 +37,7 @@ export function Sparkline({ values, tone = 'cyan', height = 32, className, label
  */
 export function DayCurve({ today, usual, nowHour, height = 96, label }) {
   const max = Math.max(...usual, ...today.filter((v) => v != null), 0.001) * 1.1
-  const x = (h) => (h / 23) * 100
+  const x = (h) => (Math.min(h, 23) / 23) * 100
   return (
     <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" className="w-full" style={{ height }} role="img" aria-label={label}>
       <rect x={x(17)} width={x(22) - x(17)} y="0" height={height} className="fill-warn/10" />
@@ -45,6 +45,20 @@ export function DayCurve({ today, usual, nowHour, height = 96, label }) {
       <path d={path(today, 100, height, max)} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" className="stroke-cyan" />
       <line x1={x(nowHour)} x2={x(nowHour)} y1="0" y2={height} strokeDasharray="2 3" vectorEffect="non-scaling-stroke" className="stroke-ink/60" />
     </svg>
+  )
+}
+
+/**
+ * Hour labels placed at their true position under a 24-hour strip. Curves run from 00 at the left
+ * edge to 23 at the right; `cells` is for a row of 24 blocks, where a label sits under its block.
+ */
+export function HourAxis({ cells = false }) {
+  return (
+    <div className="relative h-5 gp-caption mt-1" aria-hidden="true">
+      {[0, 6, 12, 18, 23].map((h) => (
+        <span key={h} className="absolute" style={{ left: `${cells ? ((h + 0.5) / 24) * 100 : (h / 23) * 100}%`, transform: `translateX(${cells ? -50 : h === 0 ? 0 : h === 23 ? -100 : -50}%)` }}>{String(h).padStart(2, '0')}{cells ? '' : ':00'}</span>
+      ))}
+    </div>
   )
 }
 

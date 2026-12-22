@@ -27,22 +27,23 @@ export function GuidedTour({ phone }) {
   const setPage = useGridStore((s) => s.setPage)
   const [paused, setPaused] = useState(false)
   const [elapsed, setElapsed] = useState(0)
-  const startRef = useRef(0)
+  const elapsedRef = useRef(0) // survives a pause; reset on every step
   const n = TOUR_STEPS.length
   const go = useCallback((d) => setStep((useGridStore.getState().demoPage + d + n) % n), [setStep, n])
 
   useEffect(() => {
     if (!demoMode) return
     setPage(TOUR_STEPS[step].page)
-    startRef.current = Date.now()
+    elapsedRef.current = 0
     setElapsed(0)
   }, [demoMode, step, setPage])
 
   useEffect(() => {
     if (!demoMode || paused) return undefined
-    startRef.current = Date.now() - elapsed
+    const startedAt = Date.now() - elapsedRef.current
     const t = setInterval(() => {
-      const e = Date.now() - startRef.current
+      const e = Date.now() - startedAt
+      elapsedRef.current = e
       if (e >= STEP_MS) {
         const next = useGridStore.getState().demoPage + 1
         if (next >= n) toggle()
@@ -50,7 +51,7 @@ export function GuidedTour({ phone }) {
       } else setElapsed(e)
     }, 120)
     return () => clearInterval(t)
-  }, [demoMode, paused, step]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demoMode, paused, step, n, setStep, toggle])
 
   useEffect(() => { if (demoMode) setPaused(false) }, [demoMode])
 
@@ -72,9 +73,9 @@ export function GuidedTour({ phone }) {
   if (!demoMode) return null
   const s = TOUR_STEPS[step]
   return (
-    <section aria-label="Guided tour" aria-live="polite" className={`fixed z-50 left-2 right-2 sm:left-auto sm:right-4 sm:w-[440px] gp-panel bg-raised p-4 border-line-strong ${phone ? 'bottom-[64px]' : 'bottom-4'}`}>
+    <section aria-label="Guided tour" className={`fixed z-50 left-2 right-2 sm:left-auto sm:right-4 sm:w-[440px] gp-panel bg-raised p-4 border-line-strong ${phone ? 'bottom-[64px]' : 'bottom-4'}`}>
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div aria-live="polite">
           <div className="gp-label">Tour · {step + 1} of {n}</div>
           <h2 className="text-md font-semibold text-ink mt-1">{s.title}</h2>
         </div>
@@ -83,7 +84,7 @@ export function GuidedTour({ phone }) {
       <p className="gp-body mt-1">{s.tip}</p>
       <ProgressBar className="mt-3" value={elapsed} max={STEP_MS} label="Time on this step" />
       <div className="flex justify-between items-center mt-3">
-        <span className="gp-caption">← → step · P pause · Esc exit</span>
+        <span className="gp-caption">{phone ? '' : '← → step · P pause · Esc exit'}</span>
         <div className="flex gap-1">
           <IconButton icon={ChevronLeft} label="Previous step" onClick={() => go(-1)} />
           <IconButton icon={paused ? Play : Pause} label={paused ? 'Resume tour' : 'Pause tour'} onClick={() => setPaused((p) => !p)} />

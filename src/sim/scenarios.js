@@ -51,15 +51,20 @@ export function scenarioMultiplier(i, T, scenarios) {
 }
 
 /**
- * Extra energy factor for household `i` over [t0, t1): returns Σ (m − 1) × overlap hours,
- * so energy = rate × ((t1 − t0) + extra).
+ * Extra energy factor for household `i` over [t0, t1): the integral of (multiplier − 1), so
+ * energy = rate × ((t1 − t0) + extra). Scenarios that overlap multiply, exactly as they do in
+ * scenarioMultiplier, so energy always matches the draw on screen.
  */
 export function scenarioExtraHours(i, t0, t1, scenarios) {
   if (!scenarios?.length) return 0
+  const touching = scenarios.filter((s) => s.startT < t1 && s.endT > t0)
+  if (!touching.length) return 0
+  // The multiplier only changes where a scenario starts or ends, so sum the pieces between.
+  const cuts = [t0, t1, ...touching.flatMap((s) => [s.startT, s.endT])].filter((t) => t >= t0 && t <= t1).sort((a, b) => a - b)
   let extra = 0
-  for (const s of scenarios) {
-    const overlap = Math.min(t1, s.endT) - Math.max(t0, s.startT)
-    if (overlap > 0) extra += (SCENARIO_TYPES[s.type].multiplier(HOUSEHOLDS[i]) - 1) * overlap
+  for (let k = 1; k < cuts.length; k++) {
+    const hours = cuts[k] - cuts[k - 1]
+    if (hours > 0) extra += (scenarioMultiplier(i, cuts[k - 1] + hours / 2, touching) - 1) * hours
   }
   return extra
 }

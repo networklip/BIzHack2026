@@ -3,7 +3,8 @@ import { restoreState, sharedState } from '../../src/store/persisted'
 import { normalizeFrame } from '../../src/store/dataSlice'
 import { MAX_OPEN_CRITICAL, pruneAlertList, makeAlert, RESOLVED_TTL_MS } from '../../src/store/alertSlice'
 import { csvCell, toCsv } from '../../src/utils/csv'
-import { LEGACY_REDIRECTS, normalizePage, PAGE_ALIASES, PAGE_ROUTE_MAP, pageToPath, pathToPage, householdFromPath } from '../../src/store/navigation'
+import { LEGACY_REDIRECTS, normalizePage, PAGE_ALIASES, PAGE_ROUTE_MAP, pageToPath, pathToPage, isKnownPath, householdFromPath } from '../../src/store/navigation'
+import { num, signedPct } from '../../src/utils/format'
 import { makeStore, NOW } from './helpers'
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW) })
@@ -123,8 +124,22 @@ describe('navigation', () => {
     for (const to of Object.values(LEGACY_REDIRECTS)) expect(Object.values(PAGE_ROUTE_MAP)).toContain(to.split('?')[0])
     expect(pathToPage('/nowhere')).toBe('home')
   })
+  it('knows which addresses exist', () => {
+    for (const p of ['/', '/grid/city/', '/household/HH-06', '/heatmap', '/detail']) expect(isKnownPath(p), p).toBe(true)
+    for (const p of ['/nowhere', '/household/HH-77', '/grid']) expect(isKnownPath(p), p).toBe(false)
+  })
+  it('exports nothing when there is nothing to export', () => {
+    expect(makeStore().getState().exportData()).toBe(0)
+  })
   it('reads the household from the URL', () => {
     expect(householdFromPath('/household/hh-13/')).toBe('HH-13')
     expect(householdFromPath('/household/13')).toBeNull()
+  })
+})
+
+describe('number formats', () => {
+  it('groups digits and never shows a negative zero', () => {
+    expect([1819, 245000, -90.4, -0.3, NaN].map(num)).toEqual(['1,819', '2,45,000', '−90', '0', '0'])
+    expect([signedPct(0.048), signedPct(-0.05), signedPct(-0.0001), signedPct(0.14, 0)]).toEqual(['+4.8%', '−5.0%', '0.0%', '+14%'])
   })
 })

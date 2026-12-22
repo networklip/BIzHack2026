@@ -11,6 +11,8 @@
  * assistant's navigate tool accept.
  */
 
+import { HOUSEHOLDS } from '../data/households'
+
 export const PAGE_ROUTE_MAP = {
   home: '/',
   city: '/grid/city',
@@ -34,6 +36,14 @@ export const PAGE_ALIASES = {
   detail: 'household',
   leaderboard: 'community',
   challenges: 'community',
+}
+
+/** Aliases that name one tab or view of a page keep it, so "open the heatmap" opens the heatmap. */
+export const ALIAS_SEARCH = {
+  heatmap: '?tab=heatmap',
+  efficiency: '?view=gauges',
+  leaderboard: '?tab=leaderboard',
+  challenges: '?tab=challenges',
 }
 
 /** Legacy path → new location (path + query). `/detail?household=N` is handled separately. */
@@ -71,6 +81,14 @@ export function pathToPage(pathname) {
   const legacy = LEGACY_REDIRECTS[p]
   return legacy ? pathToPage(legacy.split('?')[0]) : p === '/detail' ? 'household' : 'home'
 }
+
+/** False for addresses that show the "not found" page, so nothing else claims to be current. */
+export function isKnownPath(pathname) {
+  const p = pathname && pathname !== '/' ? pathname.replace(/\/+$/, '') : '/'
+  if (p.startsWith('/household/')) return validHousehold(householdFromPath(p))
+  return p === '/detail' || Object.values(PAGE_ROUTE_MAP).includes(p) || Object.hasOwn(LEGACY_REDIRECTS, p)
+}
+const validHousehold = (id) => HOUSEHOLDS.some((h) => h.id === id)
 
 /** Household id from a /household/:id path, or null. */
 export function householdFromPath(pathname) {

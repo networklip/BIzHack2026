@@ -24,6 +24,7 @@ import { hasWebGL } from '../components/SceneFrame'
 import { ErrorBoundary, ThreeDFallback } from '../components/ErrorBoundary'
 import { PageHeader, Panel, PanelHeader, Tabs, TabPanel, Badge, Button, Select, Stat, ProgressBar, Skeleton } from '../components/ui'
 import { Sparkline } from '../components/viz'
+import { num } from '../utils/format'
 
 const HeatmapTerrain = lazy(() => import('../HeatmapTerrain'))
 
@@ -177,7 +178,7 @@ const Heatmap = memo(function Heatmap({ T, scenarios }) {
         </div>
       </div>
       <Panel>
-        <PanelHeader title="Last 7 days and today, by hour" description="Observed kWh per hour from the meter history. Today’s hours after now are blank." />
+        <PanelHeader title={mode === '3d' && webgl ? 'Last 7 days, by hour' : 'Last 7 days and today, by hour'} description={`Observed kWh per hour from the meter history. ${mode === '3d' && webgl ? 'Complete days only; today is in the grid view.' : 'Today’s hours after now are blank.'}`} />
         {mode === '3d' && webgl ? (
           <ErrorBoundary label="3D terrain" fallback={<ThreeDFallback label="3D terrain" onUseList={() => setMode('2d')} />}>
             <Suspense fallback={<Skeleton height={360} label="Loading the 3D terrain" />}>
@@ -207,7 +208,7 @@ const Heatmap = memo(function Heatmap({ T, scenarios }) {
             <div className="flex items-center gap-2 mt-3 gp-caption">
               <span>0</span>
               <span aria-hidden="true" className="h-2 w-40 rounded" style={{ background: `linear-gradient(90deg, ${heatCss(0)}, ${heatCss(0.35)}, ${heatCss(0.7)}, ${heatCss(1)})` }} />
-              <span>{max.toFixed(0)} kWh</span>
+              <span>{num(max)} kWh</span>
             </div>
           </div>
         )}

@@ -22,7 +22,7 @@ function useDismiss(open, close, refs) {
   useEffect(() => {
     if (!open) return undefined
     const onDown = (e) => { if (!refs.some((r) => r.current?.contains(e.target))) close(false) }
-    const onKey = (e) => { if (e.key === 'Escape') { close(true) } }
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(true) } }
     document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey) }
@@ -101,7 +101,7 @@ function StressReadout({ compact }) {
   if (value == null) return null
   const band = stressBand(value)
   return (
-    <Link to="/grid/stress" className={cx('flex items-center gap-2 rounded px-2 min-h-[36px] hover:bg-cyan/5', `tone-${band.tone}`)} title={`Grid stress ${Math.round(value)}% — ${band.label}`}>
+    <Link to="/grid/stress" className={cx('flex items-center gap-2 rounded px-2 min-h-[var(--gp-control-h)] hover:bg-cyan/5', `tone-${band.tone}`)} title={`Grid stress ${Math.round(value)}% — ${band.label}`}>
       {!compact && <span className="gp-label">Stress</span>}
       <span className="gp-num text-tone text-sm">{Math.round(Math.min(value, 100))}%</span>
       {!compact && <span className="text-xs text-tone">{band.label}</span>}
@@ -115,7 +115,7 @@ function AlertsReadout({ compact }) {
   const critical = open.filter((a) => a.severity === 'critical').length
   const tone = critical ? 'critical' : open.length ? 'warn' : 'good'
   return (
-    <Link to="/grid/stress?alerts=open" className={cx('flex items-center gap-2 rounded px-2 min-h-[36px] hover:bg-cyan/5', `tone-${tone}`)} aria-label={`${open.length} open alerts, ${critical} critical`}>
+    <Link to="/grid/stress?alerts=open#alerts" className={cx('flex items-center gap-2 rounded px-2 min-h-[var(--gp-control-h)] hover:bg-cyan/5', `tone-${tone}`)} aria-label={`${open.length} open alerts, ${critical} critical`}>
       <Siren size={16} aria-hidden="true" className="text-tone" />
       <span className="gp-num text-tone text-sm">{open.length}</span>
       {!compact && <span className="text-xs text-muted">{critical ? `${critical} critical` : 'open alerts'}</span>}
@@ -239,12 +239,12 @@ export function AttentionBanner() {
   const critical = alerts.filter((a) => isOpen(a) && a.severity === 'critical')
   let banner = null
   if (stress >= 90) banner = { key: `stress-${Math.floor(stress / 5)}`, tone: 'critical', text: `Grid at ${Math.round(stress)}% of feeder capacity — consider shedding load.`, to: '/grid/stress#planner', cta: 'Open planner' }
-  else if (critical.length) banner = { key: `crit-${critical.map((a) => a.id).join(',')}`, tone: 'critical', text: `${critical.length} critical alert${critical.length > 1 ? 's' : ''} need triage — latest ${critical[0].hh}: ${critical[0].message}`, to: '/grid/stress?alerts=open', cta: 'Triage' }
+  else if (critical.length) banner = { key: `crit-${critical.map((a) => a.id).join(',')}`, tone: 'critical', text: `${critical.length} critical alert${critical.length > 1 ? 's' : ''} need triage — latest ${critical[0].hh}: ${critical[0].message}`, to: '/grid/stress?alerts=open#alerts', cta: 'Triage' }
   if (!banner || dismissed.includes(banner.key)) return null
   return (
     <div role="status" className={cx('flex items-center gap-3 px-4 py-2 border-b text-sm', `tone-${banner.tone}`, 'bg-tone-soft border-tone')}>
       <AlertTriangle size={16} aria-hidden="true" className="text-tone flex-shrink-0" />
-      <span className="flex-1 min-w-0 text-ink truncate">{banner.text}</span>
+      <span className="flex-1 min-w-0 text-ink sm:truncate">{banner.text}</span>
       <Link to={banner.to} className="gp-btn gp-btn-sm tone-critical">{banner.cta}</Link>
       <IconButton icon={X} label="Dismiss" onClick={() => useGridStore.getState().dismissBanner(banner.key)} />
     </div>

@@ -3,7 +3,7 @@
  * view gives keyboard and no-WebGL users the same data; selecting a meter opens a side panel
  * with its live sparkline.
  */
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, List, X, ArrowRight, Flame, Leaf } from 'lucide-react'
 import { useGridStore } from '../store'
 import { useViewTime, useScenarios } from '../sim/useSim'
@@ -18,6 +18,7 @@ import { ErrorBoundary, ThreeDFallback } from '../components/ErrorBoundary'
 import { hasWebGL } from '../components/SceneFrame'
 import { PageHeader, Panel, PanelHeader, Stat, ChipGroup, Select, Badge, Button, IconButton, DataTable, EmptyState, Skeleton, ProgressBar, cx } from '../components/ui'
 import { Sparkline } from '../components/viz'
+import { num } from '../utils/format'
 
 const CityCanvas3D = lazy(() => import('../CityCanvas3D'))
 const ZONES = ['all', 'North', 'South', 'East', 'West']
@@ -40,8 +41,13 @@ function MeterPanel({ m, onClose }) {
   const readings = useGridStore((s) => s.liveReadings[m.idx + 1]) || EMPTY
   const openHousehold = useGridStore((s) => s.openHousehold)
   const eff = efficiencyBand(m.effScore)
+  const ref = useRef(null)
+  // On narrow screens the panel sits below the scene or the list: bring it into view.
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest' }) }, [m.id])
   return (
-    <Panel tone={typeTone(m.type)} aria-live="polite">
+    <div ref={ref} className="gp-target">
+    <Panel tone={typeTone(m.type)}>
+      <span className="sr-only" role="status">{m.id} {m.name} selected</span>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="gp-h2">{m.name}</h2>
@@ -52,7 +58,7 @@ function MeterPanel({ m, onClose }) {
       {m.flagged && <Badge tone="critical" dot live className="mt-2">Anomaly flagged</Badge>}
       <div className="grid grid-cols-2 gap-3 mt-3">
         <div><div className="gp-label">Draw now</div><div className="gp-num text-md text-ink">{m.kw.toFixed(1)} kW</div></div>
-        <div><div className="gp-label">Typical day</div><div className="gp-num text-md text-ink">{dailyKwh(m.idx).toFixed(0)} kWh</div></div>
+        <div><div className="gp-label">Typical day</div><div className="gp-num text-md text-ink">{num(dailyKwh(m.idx))} kWh</div></div>
         <div><div className="gp-label">Efficiency</div><div className={cx('gp-num text-md', `tone-${eff.tone}`, 'text-tone')}>{m.effScore}</div></div>
         <div><div className="gp-label">Expected now</div><div className="gp-num text-md text-ink">{m.expected ? `${m.expected.toFixed(1)} kW` : '—'}</div></div>
       </div>
@@ -62,6 +68,7 @@ function MeterPanel({ m, onClose }) {
       </div>
       <Button className="mt-3" block iconRight={ArrowRight} onClick={() => openHousehold(m.id)}>Open household</Button>
     </Panel>
+    </div>
   )
 }
 
@@ -131,7 +138,7 @@ export default function PageCity() {
                   <span key={t} className={cx('inline-flex items-center gap-1.5', `tone-${typeTone(t)}`)}><span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm bg-tone-soft border border-tone" />{t}</span>
                 ))}
                 <span className="inline-flex items-center gap-1.5 tone-critical"><span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm bg-tone-soft border border-tone" />Anomaly</span>
-                <span className="sm:ml-auto">Height = kW (tallest ≈ {Math.max(...meters.map((m) => m.kw)).toFixed(0)} kW) · drag to orbit · hover or tap a building</span>
+                <span className="sm:ml-auto">Height = kW (tallest ≈ {Math.max(...meters.map((m) => m.kw)).toFixed(0)} kW) · {width < 720 ? 'drag sideways to turn, pinch to zoom, tap a building' : 'drag to turn · click, then scroll to zoom · select a building'}</span>
               </div>
             </>
           ) : (
@@ -159,7 +166,7 @@ export default function PageCity() {
         <div className="grid gap-4 content-start">
           {selected ? <MeterPanel m={selected} onClose={() => setSelectedId(null)} /> : (
             <div className="grid grid-cols-2 xl:grid-cols-1 gap-3">
-              <Stat label={isLive ? 'Consumed today' : 'Consumed by then'} value={`${consumedToday(null, T, scenarios).toFixed(0)} kWh`} unit="whole fleet" live={isLive} />
+              <Stat label={isLive ? 'Consumed today' : 'Consumed by then'} value={`${num(consumedToday(null, T, scenarios))} kWh`} unit="whole fleet" live={isLive} />
               <Stat label="Draw (filtered)" value={`${totalKw.toFixed(0)} kW`} unit={`grid stress ${Math.round(Math.min(100, stress))}%`} live={isLive} />
             </div>
           )}
@@ -178,7 +185,7 @@ export default function PageCity() {
             <ul className="grid gap-2">
               {zones.map(([z, v]) => (
                 <li key={z}>
-                  <button type="button" aria-pressed={filters.zone === z} onClick={() => setFilter('zone', filters.zone === z ? 'all' : z)} className="w-full text-left min-h-[40px]">
+                  <button type="button" aria-pressed={filters.zone === z} onClick={() => setFilter('zone', filters.zone === z ? 'all' : z)} className="w-full text-left min-h-[44px]">
                     <div className="flex justify-between text-sm mb-1"><span className={filters.zone === z ? 'text-cyan' : 'text-muted'}>{z}</span><span className="gp-num text-ink">{v.toFixed(0)} kW</span></div>
                     <ProgressBar value={v} max={zoneMax} label={`${z} zone draw`} />
                   </button>

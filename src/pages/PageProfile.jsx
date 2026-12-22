@@ -10,6 +10,7 @@ import { NAV_ITEMS } from '../shell/nav'
 import { normalizeJoined } from '../store/uiSlice'
 import { dailyKwh, bill } from '../sim/selectors'
 import { PageHeader, Panel, PanelHeader, Field, Switch, Select, Button, Badge, Stat, Dialog, toast } from '../components/ui'
+import { num } from '../utils/format'
 
 const initials = (name) => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join('') || 'GA'
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
@@ -67,7 +68,7 @@ export default function PageProfile() {
             <label htmlFor="pf-my-home" className="sr-only">My household</label>
             <Select id="pf-my-home" className="w-full" value={myHousehold} onChange={(v) => { setMyHousehold(v); toast.success(`${v} is now your home`) }} options={HH.map((h) => ({ value: h.id, label: `${h.id} · ${h.name}` }))} />
             <div className="grid grid-cols-2 gap-2 mt-3">
-              <Stat label="Typical day" value={`${dailyKwh(me).toFixed(0)} kWh`} />
+              <Stat label="Typical day" value={`${num(dailyKwh(me))} kWh`} />
               <Stat label="Bill / month" value={rupees(bill(me))} tone="teal" />
             </div>
             <Button className="mt-3" block variant="ghost" icon={House} onClick={() => st().openHousehold(myHousehold)}>Open my household</Button>
@@ -122,20 +123,20 @@ export default function PageProfile() {
             <Field label="Report branding" description="PDF headers and export filenames" htmlFor="pf-brand">
               <input id="pf-brand" className="gp-input w-44" value={get('export.brandingName')} maxLength={32} onChange={(e) => update('export.brandingName', e.target.value)} onBlur={(e) => { if (!e.target.value.trim()) update('export.brandingName', 'GridPulse') }} />
             </Field>
-            <Field label="Export alerts now"><Button size="sm" variant="ghost" icon={Download} onClick={() => { const n = st().exportData(); toast.success(`Exported ${n} alert${n === 1 ? '' : 's'}`) }}>{String(get('export.format')).toUpperCase()}</Button></Field>
+            <Field label="Export alerts now"><Button size="sm" variant="ghost" icon={Download} onClick={() => { const n = st().exportData(); if (n) toast.success(`Exported ${n} alert${n === 1 ? '' : 's'}`); else toast.info('No alerts to export in this date range') }}>{String(get('export.format')).toUpperCase()}</Button></Field>
           </Panel>
 
           <Panel>
             <PanelHeader title="Demo workspace" />
             <Field label="Guided tour" description="Eight stops, about a minute"><Button size="sm" variant="ghost" icon={PlayCircle} onClick={() => st().toggleDemoMode()}>Start tour</Button></Field>
-            <Field label="Reset demo data" description="Restores default settings, alerts, scenarios, chat and challenges"><Button size="sm" variant="danger" icon={RotateCcw} onClick={() => setConfirm('reset')}>Reset…</Button></Field>
+            <Field label="Reset demo data" description="Clears settings, My home, bill targets, savings plans, alerts, events, chat and challenges"><Button size="sm" variant="danger" icon={RotateCcw} onClick={() => setConfirm('reset')}>Reset…</Button></Field>
           </Panel>
         </div>
       </div>
 
       <Dialog open={confirm === 'chat'} onClose={() => setConfirm(null)} title="Clear chat history?" description="This removes every stored assistant message from this browser."
         footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" onClick={() => { st().clearChat(); setConfirm(null); toast.success('Chat cleared') }}>Clear chat</Button></>} />
-      <Dialog open={confirm === 'reset'} onClose={() => setConfirm(null)} title="Reset the demo?" description="Settings, alerts, scenarios, chat history and challenge progress go back to defaults. The page reloads."
+      <Dialog open={confirm === 'reset'} onClose={() => setConfirm(null)} title="Reset the demo?" description="Settings, your chosen home, bill targets, savings plans, alerts, events, chat history and joined challenges are all cleared. This can’t be undone. The page reloads."
         footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" onClick={() => { eraseSavedState(); window.location.assign('/') }}>Reset everything</Button></>} />
     </div>
   )

@@ -77,6 +77,8 @@ select option { background: var(--gp-surface-raised); color: var(--gp-text); }
   outline: 2px solid var(--gp-cyan);
   outline-offset: 2px;
 }
+/* Inside a clipped panel the ring is drawn inwards, so no side is cut off */
+.gp-focus-inset:focus-visible { outline-offset: -2px; }
 ::selection { background: rgb(var(--gp-cyan-rgb) / 0.3); color: var(--gp-text); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: var(--gp-void); }
@@ -170,6 +172,8 @@ button:disabled { cursor: not-allowed; }
     min-height: var(--gp-control-h); padding: 0 14px; background: none; border: none; border-bottom: 2px solid transparent;
     color: var(--gp-text-muted); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 6px;
   }
+  /* Five tabs fit a phone without scrolling */
+  @media (max-width: 640px) { .gp-tab { padding: 0 10px; } .gp-tab svg { display: none; } }
   .gp-tab:hover { color: var(--gp-text); }
   .gp-tab[aria-selected='true'] { color: var(--gp-cyan); border-bottom-color: var(--gp-cyan); }
 
@@ -180,6 +184,7 @@ button:disabled { cursor: not-allowed; }
   }
   .gp-input:hover, .gp-select:hover { border-color: var(--gp-border-strong); }
   .gp-range { width: 100%; accent-color: var(--gp-cyan); min-height: 28px; }
+  @media (pointer: coarse) { .gp-range { min-height: 44px; } }
   .gp-switch {
     position: relative; width: 44px; height: 24px; border-radius: 12px; border: 1px solid var(--gp-border-strong);
     background: rgb(0 0 0 / 0.3); cursor: pointer; flex-shrink: 0; transition: background 0.2s;
@@ -190,7 +195,8 @@ button:disabled { cursor: not-allowed; }
   }
   .gp-switch[aria-checked='true'] { background: rgb(var(--gp-cyan-rgb) / 0.25); border-color: var(--gp-cyan); }
   .gp-switch[aria-checked='true']::after { transform: translateX(20px); background: var(--gp-cyan); }
-  @media (pointer: coarse) { .gp-switch { margin: 10px 0; } }
+  /* The visible switch stays small; the area that takes the tap is 44px tall. */
+  @media (pointer: coarse) { .gp-switch { margin: 10px 0; } .gp-switch::before { content: ''; position: absolute; inset: -11px 0; } }
 
   /* Stat tile */
   .gp-stat { padding: 14px; height: 100%; transition: border-color 0.6s ease-out; }
@@ -207,7 +213,7 @@ button:disabled { cursor: not-allowed; }
   .gp-table tbody tr { transition: background 0.15s; }
   .gp-table tbody tr:hover { background: rgb(var(--gp-cyan-rgb) / 0.05); }
   .gp-table tbody tr[aria-selected='true'] { background: rgb(var(--gp-cyan-rgb) / 0.09); }
-  .gp-sort { background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: var(--gp-text-muted); }
+  .gp-sort { background: none; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; min-height: var(--gp-control-h); color: var(--gp-text-muted); }
   .gp-sort[data-active='true'] { color: var(--gp-cyan); }
 
   /* Overlays */
@@ -267,6 +273,13 @@ button:disabled { cursor: not-allowed; }
 .text-tone { color: rgb(var(--c)); }
 .bg-tone-soft { background: rgb(var(--c) / 0.1); }
 .border-tone { border-color: rgb(var(--c) / 0.5); }
+
+/* Sections that links jump to stop clear of the sticky strip and the phone tab bar */
+main section[id], .gp-target { scroll-margin-top: calc(var(--gp-strip-h) + 12px); scroll-margin-bottom: 88px; }
+
+/* On touch screens a vertical swipe over a 3D scene scrolls the page; sideways turns the scene.
+   Important, because OrbitControls writes touch-action inline. */
+@media (pointer: coarse) { .gp-scene, .gp-scene * { touch-action: pan-y !important; } }
 
 /* Map: animated corridors and the anomaly ping (both stop under reduced motion) */
 .gp-corridor { animation: corridorFlow 2.4s linear infinite; }

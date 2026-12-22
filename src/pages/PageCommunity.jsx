@@ -13,11 +13,12 @@ import { weeklyStats, badgesFor, BADGES, CHALLENGES, challengeStandings, challen
 import { efficiencyBand, typeTone } from '../sim/status'
 import { normalizeJoined } from '../store/uiSlice'
 import { PageHeader, Panel, PanelHeader, Tabs, TabPanel, ChipGroup, Button, Badge, DataTable, ProgressBar, Stat, toast, cx } from '../components/ui'
+import { num, signedPct } from '../utils/format'
 
 const BADGE_ICONS = { trophy: Trophy, moon: Moon, 'trending-down': TrendingDown, activity: Activity, sun: Sun }
 const METRICS = [
   { value: 'score', label: 'Efficiency score' },
-  { value: 'saved', label: 'kWh saved this week' },
+  { value: 'saved', label: 'kWh saved, last 7 days' },
   { value: 'peak', label: 'Lowest peak share' },
 ]
 
@@ -38,7 +39,7 @@ function Leaderboard() {
   const rows = HH.map((hh, i) => ({ ...hh, idx: i, ...weekly[i], badges: badgesFor(i, weekly) }))
   const value = (r) => (metric === 'score' ? r.effScore : metric === 'saved' ? r.kwhSaved : -r.peakShare)
   const ranked = [...rows].sort((a, b) => value(b) - value(a)).map((r, k) => ({ ...r, rank: k + 1 }))
-  const fmt = (r) => (metric === 'score' ? `${r.effScore}` : metric === 'saved' ? `${r.kwhSaved >= 0 ? '' : '−'}${Math.abs(r.kwhSaved).toFixed(0)} kWh` : `${Math.round(r.peakShare * 100)}% in peak`)
+  const fmt = (r) => (metric === 'score' ? `${r.effScore}` : metric === 'saved' ? `${num(r.kwhSaved)} kWh` : `${Math.round(r.peakShare * 100)}% in peak`)
   const mine = ranked.find((r) => r.id === me)
   const podium = ranked.slice(0, 3)
 
@@ -59,7 +60,7 @@ function Leaderboard() {
                   <button type="button" onClick={() => openHousehold(r.id)} className="w-full" aria-label={`Rank ${r.rank}: ${r.id} ${r.name}, ${fmt(r)}`}>
                     <Medal size={r.rank === 1 ? 28 : 22} aria-hidden="true" className={cx('mx-auto', r.rank === 1 ? 'text-gold' : 'text-muted')} />
                     <div className="gp-num text-sm text-ink mt-1">{r.id}</div>
-                    <div className="gp-caption truncate">{r.name}</div>
+                    <div className="gp-caption break-words">{r.name}</div>
                     <div className={cx('mt-2 rounded-t-md border border-b-0 flex items-start justify-center pt-2', h, r.rank === 1 ? 'tone-gold bg-tone-soft border-tone' : 'border-line bg-surface')}>
                       <span className={cx('gp-num', r.rank === 1 ? 'text-gold' : 'text-ink')}>#{r.rank}</span>
                     </div>
@@ -76,8 +77,8 @@ function Leaderboard() {
             <div className="gp-num text-xl text-gold">#{mine.rank} <span className="text-base text-muted">of {HH.length}</span></div>
             <div className="text-sm text-ink mt-1">{mine.id} · {mine.name}</div>
             <div className="grid grid-cols-2 gap-3 mt-3">
-              <div><div className="gp-label">This week</div><div className={cx('gp-num text-tone', mine.change <= 0 ? 'tone-good' : 'tone-warn')}>{mine.change > 0 ? '+' : ''}{(mine.change * 100).toFixed(1)}%</div></div>
-              <div><div className="gp-label">Saved</div><div className="gp-num text-ink">{mine.kwhSaved.toFixed(0)} kWh</div></div>
+              <div><div className="gp-label">Last 7 days</div><div className={cx('gp-num text-tone', mine.change <= 0 ? 'tone-good' : 'tone-warn')}>{signedPct(mine.change)}</div></div>
+              <div><div className="gp-label">{mine.kwhSaved >= 0 ? 'Saved' : 'Extra used'}</div><div className="gp-num text-ink">{num(Math.abs(mine.kwhSaved))} kWh</div></div>
             </div>
             <div className="flex flex-wrap gap-1.5 mt-3">
               {mine.badges.length ? mine.badges.map((b) => <Badge key={b.key} tone="gold" icon={BADGE_ICONS[b.icon]}>{b.label}</Badge>) : <span className="gp-caption">No badges yet — see the rules below.</span>}
@@ -92,8 +93,8 @@ function Leaderboard() {
             { key: 'rank', label: 'Rank', render: (r) => <span className={cx('gp-num', r.rank <= 3 ? 'text-gold' : 'text-muted')}>#{r.rank}</span> },
             { key: 'id', label: 'Household', primary: true, render: (r) => <span className="flex items-center gap-2"><span className={cx('gp-num text-tone', `tone-${typeTone(r.type)}`)}>{r.id}</span><span className="text-ink">{r.name}</span>{r.id === me && <Badge tone="cyan">Me</Badge>}</span> },
             { key: 'effScore', label: 'Score', align: 'right', render: (r) => <span className={cx('gp-num text-tone', `tone-${efficiencyBand(r.effScore).tone}`)}>{r.effScore}</span> },
-            { key: 'change', label: 'Week', align: 'right', render: (r) => <span className={cx('gp-num text-tone', r.change <= 0 ? 'tone-good' : 'tone-warn')}>{r.change > 0 ? '+' : ''}{(r.change * 100).toFixed(1)}%</span> },
-            { key: 'kwhSaved', label: 'kWh saved', align: 'right', render: (r) => <span className="gp-num">{r.kwhSaved.toFixed(0)}</span> },
+            { key: 'change', label: 'Week', align: 'right', render: (r) => <span className={cx('gp-num text-tone', r.change <= 0 ? 'tone-good' : 'tone-warn')}>{signedPct(r.change)}</span> },
+            { key: 'kwhSaved', label: 'kWh saved', align: 'right', render: (r) => <span className="gp-num">{num(r.kwhSaved)}</span> },
             { key: 'peakShare', label: 'Peak share', align: 'right', render: (r) => <span className="gp-num text-muted">{Math.round(r.peakShare * 100)}%</span> },
             { key: 'badges', label: 'Badges', sortable: false, render: (r) => (
               <span className="flex gap-1">
@@ -103,7 +104,7 @@ function Leaderboard() {
           ]} />
       </Panel>
       <Panel>
-        <PanelHeader title="Badges" description="Earned automatically from last week’s simulated readings." />
+        <PanelHeader title="Badges" description="Earned automatically from the last 7 days of simulated readings." />
         <ul className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {BADGES.map((b) => {
             const Icon = BADGE_ICONS[b.icon]
@@ -144,7 +145,7 @@ function Challenges() {
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <Stat label="Week ends in" value={countdown(endsIn)} unit="challenges run Monday to Sunday, IST" tone="gold" icon={Clock} />
         <Stat label="You’ve joined" value={`${Object.keys(joined).length} of ${CHALLENGES.length}`} unit="saved in this browser" tone="cyan" icon={Target} />
-        <Stat label="Targets met" value={CHALLENGES.reduce((s, c) => s + standings[c.id].filter((r) => r.met).length, 0)} unit="across all meters this week" tone="good" icon={Users} />
+        <Stat className="col-span-2 lg:col-span-1" label="Targets met" value={CHALLENGES.reduce((s, c) => s + standings[c.id].filter((r) => r.met).length, 0)} unit="across all meters this week" tone="good" icon={Users} />
       </div>
       <div className="grid lg:grid-cols-3 gap-4">
         {CHALLENGES.map((c) => {

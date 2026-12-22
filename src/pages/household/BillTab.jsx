@@ -13,7 +13,9 @@ import { DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from '../../sim/
 import { stressBand } from '../../sim/status'
 import { monthlyHistory } from '../../ai/report'
 import { chartOptions, SERIES } from '../../charts/theme'
+import { HourAxis } from '../../components/viz'
 import { Panel, PanelHeader, Button, Chip, ChipGroup, Field, Select, Switch, DataTable, Badge, cx } from '../../components/ui'
+import { num } from '../../utils/format'
 
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
 const LOAD_ICONS = { washing: WashingMachine, plug: PlugZap, flame: Flame, snowflake: Snowflake, server: Server, factory: Factory, cog: Cog }
@@ -91,7 +93,7 @@ function Scheduler({ idx }) {
           return <div key={h} title={`${String(h).padStart(2, '0')}:00 · grid ${Math.round(STRESS[h])}% · ₹${o.rupees.toFixed(0)}/run`} className={cx('h-9 rounded-sm', `tone-${tone}`, inBest(h) ? 'bg-teal' : 'bg-tone-soft', inHabit(h) && 'outline outline-1 outline-dashed outline-critical -outline-offset-1')} />
         })}
       </div>
-      <div className="flex justify-between gp-caption mt-1"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
+      <HourAxis cells />
       <p className="gp-caption mt-1">Colour = typical grid stress for that hour · solid teal = recommended window · dashed red = usual time</p>
       <div aria-live="polite" className="mt-3 rounded-md border border-teal/30 bg-teal/5 p-3">
         <div className="text-sm text-ink">
@@ -130,7 +132,7 @@ export const BillTab = memo(function BillTab({ idx, T }) {
         <div className="gp-chart" style={{ height: 200 }}>
           <Bar
             data={{ labels: months.map((m) => m.label), datasets: [{ label: 'Bill', data: months.map((m) => m.bill), backgroundColor: SERIES[0], borderRadius: 4, maxBarThickness: 40 }] }}
-            options={chartOptions({ y: { format: (v) => `₹${Number(v).toLocaleString('en-IN')}` }, tooltip: { callbacks: { label: (c) => `₹${c.raw.toLocaleString('en-IN')} · ${months[c.dataIndex].kwh.toFixed(0)} kWh` } } })}
+            options={chartOptions({ y: { format: (v) => `₹${Number(v).toLocaleString('en-IN')}` }, tooltip: { callbacks: { label: (c) => `₹${c.raw.toLocaleString('en-IN')} · ${num(months[c.dataIndex].kwh)} kWh` } } })}
             aria-label={`Monthly bills: ${months.map((m) => `${m.label} ₹${m.bill}`).join(', ')}`}
             role="img"
           />

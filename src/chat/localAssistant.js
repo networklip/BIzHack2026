@@ -5,22 +5,24 @@
  */
 import { HOUSEHOLDS as HH } from '../data/households'
 import { INDIA_PEAK_HOURS, EMISSION_FACTOR, TARIFF_RATES } from '../constants'
-import { bill, dailyKwh, cheapestTariff, consumedToday, stressAt, indexOf } from '../sim/selectors'
+import { bill, dailyKwh, cheapestTariff, consumedToday, drawAt, stressAt, indexOf } from '../sim/selectors'
 import { stressBand, efficiencyBand } from '../sim/status'
 import { SCENARIO_TYPES } from '../sim/scenarios'
 import { splitT } from '../sim/clock'
 import { budgetStatus } from '../sim/budget'
 import { forecastToday, peakForecast, clustering, clusterOf, householdExpected, scorecard } from '../ai/models'
 import { DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from '../sim/scheduler'
+import { num } from '../utils/format'
 
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
 const hh2 = (h) => `${String(h).padStart(2, '0')}:00`
 
 const PAGE_WORDS = [
-  [['heatmap', 'terrain'], 'analytics', 'Opening Analytics → Heatmap.'],
+  [['heatmap', 'terrain'], 'heatmap', 'Opening Analytics → Heatmap.'],
   [['city', 'building', '3d'], 'city', 'Opening the City view.'],
   [['map', 'globe', 'cities'], 'map', 'Opening the fleet Map.'],
-  [['leaderboard', 'rank', 'challenge', 'community', 'badge'], 'community', 'Opening Community.'],
+  [['challenge'], 'challenges', 'Opening Community → Challenges.'],
+  [['leaderboard', 'rank', 'community', 'badge'], 'community', 'Opening Community.'],
   [['stress', 'alert feed', 'load shed', 'shedding', 'triage'], 'stress', 'Opening Grid Stress.'],
   [['analytics', 'forecast chart', 'cluster', 'scorecard'], 'analytics', 'Opening Analytics.'],
   [['compare', 'comparison', 'households', 'efficiency gauge', 'table'], 'households', 'Opening Households.'],
@@ -37,7 +39,7 @@ function findHousehold(t, ctx) {
     const n = parseInt(m[1], 10)
     if (n >= 1 && n <= HH.length) return n - 1
   }
-  if (/\b(my|our) (home|house|household|bill|usage|meter)\b|\bmy\b.*\b(save|bill|usage)\b/.test(t) && ctx.myHousehold) return indexOf(ctx.myHousehold)
+  if (/\b(my|our) (home|house|household|bill|usage|meter)\b|\bmy\b.*\b(save|bill|usage)\b|\b(did|do|have|am) i\b.*\b(use|used|using|spend|spent|pay|save|saved)\b/.test(t) && ctx.myHousehold) return indexOf(ctx.myHousehold)
   if (/\bthis (household|meter|home|one)\b/.test(t) && ctx.selectedHousehold) return indexOf(ctx.selectedHousehold)
   const idx = HH.findIndex((h) => {
     const key = h.name.split(' ')[0].toLowerCase()
@@ -113,8 +115,8 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
     const delta = usual ? (today / usual - 1) * 100 : 0
     const cl = clusterOf(hh, day)
     const lines = [
-      `**${h.id} ${h.name}** (${h.type}, ${h.city}) uses about **${dailyKwh(hh).toFixed(0)} kWh/day**; its bill is **${rupees(monthly)}/month** on ${h.tariff} with time-of-day billing.`,
-      `Today so far: **${today.toFixed(0)} kWh**, ${Math.abs(delta).toFixed(0)}% ${delta >= 0 ? 'above' : 'below'} its usual for this time.`,
+      `**${h.id} ${h.name}** (${h.type}, ${h.city}) uses about **${num(dailyKwh(hh))} kWh/day**; its bill is **${rupees(monthly)}/month** on ${h.tariff} with time-of-day billing.`,
+      `Today so far: **${num(today)} kWh**, ${Math.abs(delta).toFixed(0)}% ${delta >= 0 ? 'above' : 'below'} its usual for this time.`,
       best !== h.tariff ? `Switching to **${best}** would save about **${rupees(saving)}/month**.` : 'It is already on the cheapest eligible tariff.',
     ]
     if (detailed) lines.push(`Efficiency ${h.effScore}/100 (${efficiencyBand(h.effScore).label.toLowerCase()}); the clustering model groups it with **${cl.name.toLowerCase()}**.`)
@@ -125,7 +127,11 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
     const worst = [...HH].sort((a, b) => a.effScore - b.effScore).slice(0, 3)
     return { text: `Least efficient:\n${worst.map((h) => `- **${h.id} ${h.name}** — ${h.effScore}/100`).join('\n')}\n\n${simple ? 'Moving machine runs out of the evening would help most.' : 'Shifting process loads out of 17–22 h and correcting power factor are the highest-impact fixes.'} Ask “open ${worst[0].id}” to see it.`, actions: [] }
   }
-  if (/most efficien|best|top|champion|leader/.test(t)) {
+  if (/\b(most|highest|biggest|largest|top)\b.*\b(draw|drawing|power|load|usage|consum\w*|electricity|energy)\b|\b(draw|drawing|using|consuming|uses|consumes)\b.*\bmost\b|biggest (user|consumer)/.test(t)) {
+    const top = HH.map((h, i) => ({ h, kw: drawAt(i, T, scenarios) })).sort((a, b) => b.kw - a.kw).slice(0, 3)
+    return { text: `Drawing the most ${ctx.timeline === 'replay' ? 'at the replay time' : 'right now'}:\n${top.map(({ h, kw }) => `- **${h.id} ${h.name}** — ${kw.toFixed(1)} kW`).join('\n')}\n\nThe whole fleet is at ${drawAt(null, T, scenarios).toFixed(0)} kW.`, actions: [] }
+  }
+  if (/most efficien|\b(best|top|champion|leader|leaders)\b/.test(t)) {
     const top = [...HH].sort((a, b) => b.effScore - a.effScore).slice(0, 3)
     return { text: `Most efficient:\n${top.map((h) => `- **${h.id} ${h.name}** — ${h.effScore}/100`).join('\n')}`, actions: [] }
   }
@@ -143,7 +149,7 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
     const stress = stressAt(T, scenarios)
     const band = stressBand(stress)
     const p = peakForecast(T, scenarios)
-    return { text: `Grid stress is **${Math.round(stress)}%** — ${band.label.toLowerCase()} (${band.advice.toLowerCase()}). The forecast puts today’s fleet peak at **${hh2(p.peakHour)}** (${p.peakKwh.toFixed(0)} kWh).${stress >= 75 ? ' The load-shedding planner on Grid Stress shows what curtailing the largest loads would do.' : ''}`, actions: [] }
+    return { text: `Grid stress is **${Math.round(stress)}%** — ${band.label.toLowerCase()} (${band.advice.toLowerCase()}). The forecast puts today’s fleet peak at **${hh2(p.peakHour)}** (${num(p.peakKwh)} kWh).${stress >= 75 ? ' The load-shedding planner on Grid Stress shows what curtailing the largest loads would do.' : ''}`, actions: [] }
   }
   if (/carbon|co2|co₂|emission|green|solar/.test(t)) {
     const daily = HH.reduce((a, _h, i) => a + dailyKwh(i), 0)
@@ -153,7 +159,7 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
     const f = forecastToday(T, scenarios)
     const next = (hour + 1) % 24
     const v = f.upcoming[next] ?? f.dayAhead[next]
-    return { text: `Next hour (${hh2(next)}) the fleet is forecast at **${v.toFixed(0)} kWh** ±${(2 * f.sigma).toFixed(0)}. The ${f.model === 'holtWinters' ? 'Holt-Winters' : 'seasonal-naive'} model was chosen by backtest at **${f.mape.toFixed(1)}% MAPE**.`, actions: [] }
+    return { text: `Next hour (${hh2(next)}) the fleet is forecast at **${num(v)} kWh** ±${(2 * f.sigma).toFixed(0)}. The ${f.model === 'holtWinters' ? 'Holt-Winters' : 'seasonal-naive'} model was chosen by backtest at **${f.mape.toFixed(1)}% MAPE**.`, actions: [] }
   }
   if (/cluster|segment|behaviou?r|group/.test(t)) {
     const c = clustering(day)
@@ -162,6 +168,7 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
   if (/model|accura|metric|how good|mape|f1/.test(t)) {
     return { text: `Backtested on the simulated history:\n${scorecard(day).map((r) => `- **${r.name}**: ${r.metric}`).join('\n')}`, actions: [] }
   }
+  if (/\bcompare\b/.test(t)) return act('navigate', { page: 'households' }, 'Opening Households. Tick up to three meters to compare their days.')
   if (/how many|households|meters|fleet/.test(t)) {
     return { text: `${HH.length} smart meters: ${['Residential', 'Commercial', 'Industrial'].map((ty) => `${HH.filter((h) => h.type === ty).length} ${ty.toLowerCase()}`).join(', ')}, across 7 cities. Tariffs run ₹${Math.min(...Object.values(TARIFF_RATES))}–₹${Math.max(...Object.values(TARIFF_RATES))}/kWh.`, actions: [] }
   }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { FLEET, SHAPES, dayRow, energyBetween, faultsFor, typicalHourly } from '../../src/sim/fleet'
+import { FLEET, SHAPES, dayRow, energyBetween, faultsFor, rateAt, typicalHourly } from '../../src/sim/fleet'
 import { actualsUpTo, bill, billSoFar, cheapestTariff, consumedToday, dailyKwh, eligibleTariffs, peakShare, stressAt, typicalProfile } from '../../src/sim/selectors'
 import { dayOf, dayOfWeek, minuteT, monthStartDay, msToT, splitT, tToMs, viewTime } from '../../src/sim/clock'
 import { makeScenario } from '../../src/sim/scenarios'
@@ -11,6 +11,17 @@ import { NOW, T } from './helpers'
 
 const sum = (a) => a.reduce((x, y) => x + y, 0)
 const each = FLEET.map((hh, i) => [hh.id, i, hh])
+
+describe('overlapping events', () => {
+  it('energy is the integral of the draw while two events run at once', () => {
+    const at = { heatwave: [T, T + 0.5], feederFault: [T + 0.2, T + 0.35] }
+    const scenarios = Object.entries(at).map(([type, [startT, endT]]) => ({ id: type, type, startT, endT }))
+    const steps = 6000
+    let total = 0
+    for (let k = 0; k < steps; k++) total += rateAt(0, T + ((k + 0.5) / steps) * 0.6, scenarios) * (0.6 / steps)
+    expect(energyBetween(0, T, T + 0.6, scenarios) / total).toBeCloseTo(1, 2)
+  })
+})
 
 describe('usage model', () => {
   it.each(each)('%s: the typical day adds up to its rated use', (_id, i, hh) => {

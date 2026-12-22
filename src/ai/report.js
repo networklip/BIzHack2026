@@ -11,6 +11,7 @@ import { dayOf, dayToDate, monthStartDay, daysInMonth, splitT, formatHourLabel }
 import { efficiencyBand } from '../sim/status'
 import { hourlyAnomaliesRecent, clusterOf, billEstimatorScores } from './models'
 import { recommendationsFor } from './recommendations'
+import { num } from '../utils/format'
 
 const monthName = (day) => dayToDate(day).toLocaleString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' })
 
@@ -53,7 +54,7 @@ export function buildReport(i, T, scenarios = []) {
   const cluster = clusterOf(i, day)
   const billErr = billEstimatorScores(day).rows[i]
   const week = dailyHistory(i, day - 7, day, scenarios)
-  const summary = `${hh.name} (${hh.type}, ${hh.city}) uses about ${dailyKwh(i).toFixed(0)} kWh a day — ${Math.abs(vsFleet).toFixed(0)}% ${vsFleet >= 0 ? 'above' : 'below'} the fleet average — for a time-of-day bill of about ₹${bill(i).toLocaleString('en-IN')} a month. ${Math.round(peakShare(i) * 100)}% of its day falls in the 17:00–22:00 peak, and the clustering model groups it with ${cluster.name.toLowerCase()}. ${recs[0] ? `The biggest saving available is to ${recs[0].title.charAt(0).toLowerCase()}${recs[0].title.slice(1)}, worth about ₹${recs[0].saving.toLocaleString('en-IN')} a month.` : 'It is already well optimised.'}`
+  const summary = `${hh.name} (${hh.type}, ${hh.city}) uses about ${num(dailyKwh(i))} kWh a day — ${Math.abs(vsFleet).toFixed(0)}% ${vsFleet >= 0 ? 'above' : 'below'} the fleet average — for a time-of-day bill of about ₹${bill(i).toLocaleString('en-IN')} a month. ${Math.round(peakShare(i) * 100)}% of its day falls in the 17:00–22:00 peak, and the clustering model groups it with ${cluster.name.toLowerCase()}. ${recs[0] ? `The biggest saving available is to ${recs[0].title.charAt(0).toLowerCase()}${recs[0].title.slice(1)}, worth about ₹${recs[0].saving.toLocaleString('en-IN')} a month.` : 'It is already well optimised.'}`
 
   return {
     hh,

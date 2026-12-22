@@ -68,12 +68,13 @@ function Building({ b, isSelected, onSelect, maxKw }) {
 
 export default function CityCanvas3D({ buildings, selectedId, onSelect, autoRotate = true, bloomIntensity = 1.5, dpr = [1, 1.5], height = 440, label }) {
   const [userInteracted, setUserInteracted] = useState(false)
+  const [zoom, setZoom] = useState(false) // off until clicked, so the wheel scrolls the page past the scene
   const [frameRef, active] = useSceneActive()
   const maxKw = Math.max(15, ...buildings.map((b) => b.kw))
   const layout = useMemo(() => buildings.map((b) => ({ ...b, x: ((b.idx % 5) - 2) * 2.2, z: (Math.floor(b.idx / 5) - 1) * 2.2 })), [buildings])
 
   return (
-    <div ref={frameRef} style={{ height }}>
+    <div ref={frameRef} className="gp-scene" style={{ height }} onPointerDown={() => setZoom(true)} onPointerLeave={() => setZoom(false)}>
       <Canvas
         frameloop={active ? 'always' : 'never'}
         camera={{ position: [9, 10, 11], fov: 48 }}
@@ -81,7 +82,7 @@ export default function CityCanvas3D({ buildings, selectedId, onSelect, autoRota
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15, powerPreference: 'high-performance' }}
         aria-label={label}
         role="img"
-        style={{ width: '100%', height: '100%', background: 'transparent', touchAction: 'none' }}
+        style={{ width: '100%', height: '100%', background: 'transparent' }}
       >
         <ambientLight intensity={0.3} />
         <directionalLight position={[10, 15, 10]} intensity={1} color={TOKENS.cyan} />
@@ -95,7 +96,7 @@ export default function CityCanvas3D({ buildings, selectedId, onSelect, autoRota
         {layout.map((b) => (
           <Building key={b.id} b={b} maxKw={maxKw} isSelected={selectedId === b.id} onSelect={() => onSelect?.(selectedId === b.id ? null : b.id)} />
         ))}
-        <OrbitControls enableDamping dampingFactor={0.05} minDistance={6} maxDistance={30} maxPolarAngle={Math.PI / 2.1}
+        <OrbitControls enableZoom={zoom} enableDamping dampingFactor={0.05} minDistance={6} maxDistance={30} maxPolarAngle={Math.PI / 2.1}
           autoRotate={autoRotate && !userInteracted && !selectedId} autoRotateSpeed={0.5} onStart={() => setUserInteracted(true)} />
         {bloomIntensity > 0 && (
           <EffectComposer>

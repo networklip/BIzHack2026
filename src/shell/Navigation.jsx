@@ -4,9 +4,9 @@
  */
 import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Zap, MoreHorizontal, UserCircle, Keyboard, PlayCircle, Search, Bell, Palette, X } from 'lucide-react'
+import { Zap, MoreHorizontal, UserCircle, PlayCircle, Search, Bell, Palette, X } from 'lucide-react'
 import { useGridStore } from '../store'
-import { pageToPath, pathToPage, householdFromPath } from '../store/navigation'
+import { pageToPath, pathToPage, isKnownPath, householdFromPath } from '../store/navigation'
 import { NAV_GROUPS } from './nav'
 import { Drawer, cx } from '../components/ui'
 
@@ -14,7 +14,9 @@ function useIsActive() {
   const location = useLocation()
   const myHousehold = useGridStore((s) => s.myHousehold)
   const currentPage = pathToPage(location.pathname)
+  const known = isKnownPath(location.pathname)
   return (page) => {
+    if (!known) return false
     if (page === 'household') return householdFromPath(location.pathname) === myHousehold
     if (page === 'households') return currentPage === 'households' || (currentPage === 'household' && householdFromPath(location.pathname) !== myHousehold)
     return currentPage === page
@@ -82,13 +84,13 @@ export function BottomNav() {
   const isActive = useIsActive()
   const href = useHref()
   const [sheet, setSheet] = useState(null)
+  const unread = useGridStore((st) => st.notifications.filter((n) => !n.read).length)
   const s = useGridStore.getState
   const group = NAV_GROUPS.find((g) => g.id === sheet)
   const more = [
     { label: 'Search & commands', icon: Search, run: () => s().setCommandPaletteOpen(true) },
-    { label: 'Notifications', icon: Bell, run: () => s().setNotifDrawerOpen(true) },
+    { label: 'Notifications', description: unread ? `${unread} unread` : undefined, icon: Bell, run: () => s().setNotifDrawerOpen(true) },
     { label: 'Take the tour', icon: PlayCircle, run: () => s().toggleDemoMode() },
-    { label: 'Keyboard shortcuts', icon: Keyboard, run: () => s().setShortcutsOpen(true) },
     ...(import.meta.env.DEV ? [{ label: 'Styleguide', icon: Palette, to: '/styleguide' }] : []),
     { label: 'Profile & settings', icon: UserCircle, to: '/profile' },
   ]
@@ -107,7 +109,11 @@ export function BottomNav() {
             </NavLink>
           ) : (
             <button key={g.id} type="button" className={cls} aria-haspopup="dialog" aria-expanded={sheet === g.id} onClick={() => setSheet(g.id)}>
-              <Icon size={20} aria-hidden="true" />{g.label}
+              <span className="relative">
+                <Icon size={20} aria-hidden="true" />
+                {g.id === 'more' && unread > 0 && <span aria-hidden="true" className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-critical" />}
+              </span>
+              {g.label}{g.id === 'more' && unread > 0 && <span className="sr-only">, {unread} unread notifications</span>}
             </button>
           )
         })}

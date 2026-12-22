@@ -21,7 +21,7 @@ export function useFocusTrap(open, onClose, { initialFocus, lockScroll = true } 
     const focusables = () => [...(node?.querySelectorAll(FOCUSABLE) || [])].filter((el) => el.offsetParent !== null || el === document.activeElement)
 
     const first = (initialFocus && node?.querySelector(initialFocus)) || focusables()[0] || node
-    requestAnimationFrame(() => first?.focus?.())
+    first?.focus?.() // at once: waiting a frame drops the first letters of a fast typist
 
     if (lockScroll) {
       lockCount++

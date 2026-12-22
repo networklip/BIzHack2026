@@ -1,4 +1,4 @@
-import { pageToPath, pathToPage, normalizePage, householdPath, PAGE_ROUTE_MAP } from './navigation'
+import { pageToPath, pathToPage, normalizePage, householdPath, PAGE_ROUTE_MAP, ALIAS_SEARCH } from './navigation'
 import { istHour as getIstHour } from '../sim/clock'
 import { HOUSEHOLDS } from '../data/households'
 import { SCENARIO_TYPES } from '../sim/scenarios'
@@ -44,7 +44,7 @@ export const createUISlice = (set, get) => ({
   setPage: (page, options = {}) => {
     const key = normalizePage(page)
     const path = pageToPath(key, { household: options.household || get().myHousehold })
-    if (options.navigate !== false && get().navigate) get().navigate(path + (options.search || ''), options.replace ? { replace: true } : undefined)
+    if (options.navigate !== false && get().navigate) get().navigate(path + (options.search || ALIAS_SEARCH[page] || ''), options.replace ? { replace: true } : undefined)
     set({ currentPage: key })
   },
   syncCurrentPage: (pathname) => set({ currentPage: pathToPage(pathname) }),
@@ -172,8 +172,8 @@ export const createUISlice = (set, get) => ({
     if (action === 'navigate') {
       const page = normalizePage(t)
       if (!START_PAGES.includes(page)) return null
-      s.setPage(page)
-      return `Opened ${page}`
+      s.setPage(t) // the original name: an alias such as "heatmap" also picks the tab
+      return `Opened ${ALIAS_SEARCH[t] ? t : page}`
     }
     if (action === 'filter') {
       if (t === 'reset') { s.resetFilters(); return 'Filters reset' }
@@ -200,7 +200,7 @@ export const createUISlice = (set, get) => ({
       s.openHousehold(id)
       return `Opened ${id}`
     }
-    if (action === 'export') { const n = s.exportData(t === 'json' ? 'json' : undefined); return `Exported ${n} alerts` }
+    if (action === 'export') { const n = s.exportData(t === 'json' ? 'json' : undefined); return n ? `Exported ${n} alert${n === 1 ? '' : 's'}` : 'No alerts to export' }
     if (action === 'scenario') {
       const started = s.triggerScenario(t)
       return started ? `Triggered ${SCENARIO_TYPES[t].label}` : null

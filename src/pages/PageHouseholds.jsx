@@ -7,6 +7,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Line } from 'react-chartjs-2'
 import { Table2, Gauge, X, Sun, House, Download } from 'lucide-react'
 import { useGridStore } from '../store'
+import { useViewport } from '../hooks/useViewport'
 import { useViewTime, useScenarios } from '../sim/useSim'
 import { HOUSEHOLDS as HH } from '../data/households'
 import { dailyKwh, bill, consumedToday, typicalProfile } from '../sim/selectors'
@@ -17,6 +18,7 @@ import { splitT } from '../sim/clock'
 import { toCsv, downloadBlob } from '../utils/csv'
 import { chartOptions, HOUR_LABELS, SERIES } from '../charts/theme'
 import { PageHeader, Panel, PanelHeader, ChipGroup, Button, Badge, DataTable, EmptyState, Stat, toast, cx } from '../components/ui'
+import { num, signedPct } from '../utils/format'
 
 const MAX_COMPARE = 3
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
@@ -41,8 +43,8 @@ function GaugeCard({ row, selected, onToggle, onOpen }) {
         </svg>
       </div>
       <div className="grid grid-cols-2 gap-2 text-sm">
-        <div><div className="gp-label">kWh/day</div><div className="gp-num text-ink">{row.daily.toFixed(0)}</div></div>
-        <div><div className="gp-label">Week</div><div className={cx('gp-num text-tone', row.change <= 0 ? 'tone-good' : 'tone-warn')}>{row.change > 0 ? '+' : ''}{(row.change * 100).toFixed(1)}%</div></div>
+        <div><div className="gp-label">kWh/day</div><div className="gp-num text-ink">{num(row.daily)}</div></div>
+        <div><div className="gp-label">Week</div><div className={cx('gp-num text-tone', row.change <= 0 ? 'tone-good' : 'tone-warn')}>{signedPct(row.change)}</div></div>
       </div>
       <div className="flex gap-2 mt-auto">
         <Button size="sm" variant={selected ? 'primary' : 'ghost'} aria-pressed={selected} onClick={onToggle}>{selected ? 'Comparing' : 'Compare'}</Button>
@@ -54,6 +56,7 @@ function GaugeCard({ row, selected, onToggle, onOpen }) {
 
 export default function PageHouseholds() {
   const { T, isLive } = useViewTime()
+  const { width } = useViewport()
   const scenarios = useScenarios()
   const filters = useGridStore((s) => s.filters)
   const setFilter = useGridStore((s) => s.setFilter)
@@ -80,7 +83,13 @@ export default function PageHouseholds() {
     band: efficiencyBand(hh.effScore).key,
   })).filter((r) => (filters.zone === 'all' || r.zone === filters.zone) && (filters.type === 'all' || r.type === filters.type) && (band === 'all' || r.band === band))
 
-  const toggle = (id) => setCompare((c) => (c.includes(id) ? c.filter((x) => x !== id) : c.length >= MAX_COMPARE ? [...c.slice(1), id] : [...c, id]))
+  function toggle(id) {
+    if (compare.includes(id)) { setCompare(compare.filter((x) => x !== id)); return }
+    const next = [...compare, id].slice(-MAX_COMPARE)
+    setCompare(next)
+    const text = compare.length >= MAX_COMPARE ? `${id} replaced ${compare[0]}; ${MAX_COMPARE} can be compared at once` : `Comparing ${next.join(', ')}`
+    toast.info(text, { action: { label: 'Show', onClick: () => document.getElementById('compare')?.scrollIntoView({ block: 'start' }) } })
+  }
   const avg = rows.length ? rows.reduce((s, r) => s + r.daily, 0) / rows.length : 0
   const top = rows.reduce((b, r) => (!b || r.effScore > b.effScore ? r : b), null)
   const biggest = rows.reduce((b, r) => (!b || r.daily > b.daily ? r : b), null)
@@ -111,13 +120,13 @@ export default function PageHouseholds() {
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             <Stat label="Households" value={`${rows.length} of ${HH.length}`} unit={`${rows.filter((r) => r.solar).length} with rooftop solar`} />
-            <Stat label="Average use" value={`${avg.toFixed(0)} kWh`} unit="per day, typical" />
-            <Stat label="Biggest consumer" value={biggest.id} unit={`${biggest.name} · ${biggest.daily.toFixed(0)} kWh/day`} />
+            <Stat label="Average use" value={`${num(avg)} kWh`} unit="per day, typical" />
+            <Stat label="Biggest consumer" value={biggest.id} unit={`${biggest.name} · ${num(biggest.daily)} kWh/day`} />
             <Stat label="Most efficient" value={top.id} unit={`${top.name} · score ${top.effScore}`} tone="good" />
           </div>
 
           {compare.length > 0 && (
-            <Panel className="mb-4">
+            <Panel id="compare" className="mb-4">
               <PanelHeader title="Compare typical days" action={<Button size="sm" variant="ghost" icon={X} onClick={() => setCompare([])}>Clear</Button>} />
               <div className="gp-chart" style={{ height: 220 }}>
                 <Line
@@ -132,7 +141,7 @@ export default function PageHouseholds() {
                   return (
                     <div key={id} className="pl-3 border-l-2" style={{ borderColor: SERIES[k] }}>
                       <div className="gp-num text-sm text-ink">{id} · {HH[i].name}</div>
-                      <div className="gp-caption">{dailyKwh(i).toFixed(0)} kWh/day · {rupees(bill(i))}/mo · score {HH[i].effScore}</div>
+                      <div className="gp-caption">{num(dailyKwh(i))} kWh/day · {rupees(bill(i))}/mo · score {HH[i].effScore}</div>
                     </div>
                   )
                 })}
@@ -150,9 +159,12 @@ export default function PageHouseholds() {
                 onRowClick={(r) => openHousehold(r.id)}
                 rowLabel={(r) => `Open ${r.id} ${r.name}`}
                 columns={[
-                  { key: 'select', label: 'Compare', sortable: false, hideOnCard: true, render: (r) => (
+                  { key: 'select', label: 'Compare', sortable: false, cardFooter: true, render: (r) => (
                     <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} role="presentation">
-                      <input type="checkbox" checked={compare.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Compare ${r.id} ${r.name}`} className="w-5 h-5 accent-cyan cursor-pointer" />
+                      <label className="flex items-center gap-3 min-h-[var(--gp-control-h)] cursor-pointer text-sm text-muted">
+                        <input type="checkbox" checked={compare.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Compare ${r.id} ${r.name}`} className="w-5 h-5 accent-cyan cursor-pointer" />
+                        {width < 720 && 'Compare'}
+                      </label>
                     </span>
                   ) },
                   { key: 'id', label: 'Household', primary: true, render: (r) => (
@@ -165,11 +177,11 @@ export default function PageHouseholds() {
                   ) },
                   { key: 'type', label: 'Type' },
                   { key: 'city', label: 'City' },
-                  { key: 'daily', label: 'kWh/day', align: 'right', render: (r) => <span className="gp-num">{r.daily.toFixed(0)}</span> },
-                  { key: 'today', label: isLive ? 'Today' : 'By then', align: 'right', render: (r) => <span className="gp-num text-muted">{r.today.toFixed(0)}</span> },
+                  { key: 'daily', label: 'kWh/day', align: 'right', render: (r) => <span className="gp-num">{num(r.daily)}</span> },
+                  { key: 'today', label: isLive ? 'Today' : 'By then', align: 'right', render: (r) => <span className="gp-num text-muted">{num(r.today)}</span> },
                   { key: 'bill', label: 'Bill / mo', align: 'right', render: (r) => <span className="gp-num text-ink">{rupees(r.bill)}</span> },
                   { key: 'effScore', label: 'Efficiency', align: 'right', render: (r) => <span className={cx('gp-num text-tone', `tone-${efficiencyBand(r.effScore).tone}`)}>{r.effScore}</span> },
-                  { key: 'change', label: 'Week', align: 'right', render: (r) => <span className={cx('gp-num text-tone', r.change <= 0 ? 'tone-good' : 'tone-warn')}>{r.change > 0 ? '+' : ''}{(r.change * 100).toFixed(1)}%</span> },
+                  { key: 'change', label: 'Week', align: 'right', render: (r) => <span className={cx('gp-num text-tone', r.change <= 0 ? 'tone-good' : 'tone-warn')}>{signedPct(r.change)}</span> },
                   { key: 'cluster', label: 'Cluster', render: (r) => <span className="text-sm text-violet">{r.cluster}</span> },
                 ]}
               />
@@ -181,7 +193,7 @@ export default function PageHouseholds() {
               ))}
             </div>
           )}
-          <p className="gp-caption mt-3">Efficiency bands: <span className="text-good">≥71 efficient</span> · <span className="text-warn">40–70 fair</span> · <span className="text-critical">&lt;40 poor</span>. Week = change in kWh against the week before.</p>
+          <p className="gp-caption mt-3">Efficiency bands: <span className="text-good">≥71 efficient</span> · <span className="text-warn">40–70 fair</span> · <span className="text-critical">&lt;40 poor</span>. Week = kWh in the last 7 days against the 7 before.</p>
         </>
       )}
     </div>

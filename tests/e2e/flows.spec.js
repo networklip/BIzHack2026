@@ -115,3 +115,54 @@ test('reset clears everything saved and it stays cleared', async ({ page }) => {
   await page.waitForTimeout(1200)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gridpulse-v3') || '{}').state?.plan?.budgets ?? {})).toEqual({})
 })
+
+test('every stop of the guided tour gets its full time', async ({ page }) => {
+  await open(page, { path: '/profile', heading: 'Profile' })
+  await page.getByRole('button', { name: /start tour/i }).click()
+  const stop = page.getByRole('region', { name: 'Guided tour' }).locator('.gp-label').first()
+  await expect(stop).toContainText('2', { timeout: 12_000 })
+  await page.waitForTimeout(4000)
+  await expect(stop).toContainText('2') // it used to run straight on to the third
+})
+
+test('links to a section land on that section', async ({ page }) => {
+  const top = (sel) => page.locator(sel).evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  await open(page, { path: '/grid/stress#planner', heading: 'Grid stress' })
+  await expect.poll(() => page.locator('#planner').isVisible()).toBe(true)
+  await expect(page.locator('#planner')).toBeInViewport({ ratio: 0.5 })
+  expect(await top('#planner')).toBeGreaterThanOrEqual(44) // clear of the sticky strip
+  await page.goto('/')
+  await page.getByRole('link', { name: /open alerts/ }).click()
+  await expect(page.getByRole('heading', { name: 'Alert triage' })).toBeInViewport()
+})
+
+test('shortcuts still work after clicking the page', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'needs a keyboard')
+  await open(page, { path: '/community', heading: 'Community' })
+  await page.locator('main h1').click()
+  await page.keyboard.press('ArrowLeft')
+  await expect(page).toHaveURL(/mode=replay/)
+})
+
+test('an unknown address is not called Home', async ({ page }) => {
+  await open(page, { path: '/no/such/page', heading: 'Page not found' })
+  await expect(page).toHaveTitle(/^Page not found/)
+  await expect(page.locator('nav [aria-current="page"]')).toHaveCount(0)
+})
+
+test('households can be compared at every size', async ({ page }) => {
+  await open(page, { path: '/insights/households', heading: 'Households' })
+  const boxes = page.getByRole('checkbox', { name: /^Compare HH/ })
+  for (let k = 0; k < 4; k++) await boxes.nth(k).check()
+  await expect(page.getByText(/can be compared at once/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Compare typical days' })).toBeAttached()
+  await expect(boxes.and(page.locator(':checked'))).toHaveCount(3)
+  await expect(page).toHaveURL(/\/insights\/households$/) // ticking a box doesn't open the household
+})
+
+test('the map opens a city with all of its meters', async ({ page }) => {
+  await open(page, { path: '/grid/map?zone=South', heading: 'Map' })
+  await page.getByRole('button', { name: /Show Delhi in the City view/ }).click()
+  await expect(page).toHaveURL((u) => u.pathname === '/grid/city' && u.search === '?city=Delhi')
+  await expect(page.locator('main')).not.toContainText('No meters match')
+})

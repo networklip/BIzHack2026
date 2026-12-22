@@ -69,7 +69,7 @@ function TerrainMesh({ grid, maxKwh, onHover, reducedMotion }) {
   }
 
   return (
-    <mesh ref={meshRef} geometry={geometry} onPointerMove={(e) => { e.stopPropagation(); onHover(cellAt(e.point)) }} onPointerOut={() => onHover(null)}>
+    <mesh ref={meshRef} geometry={geometry} onPointerMove={(e) => { e.stopPropagation(); onHover(cellAt(e.point)) }} onPointerDown={(e) => onHover(cellAt(e.point))} onPointerOut={() => onHover(null)}>
       <meshStandardMaterial vertexColors side={THREE.DoubleSide} emissive={TOKENS.void} emissiveIntensity={0.4} roughness={0.35} metalness={0.5} />
     </mesh>
   )
@@ -77,6 +77,7 @@ function TerrainMesh({ grid, maxKwh, onHover, reducedMotion }) {
 
 export default function HeatmapTerrain({ grid: rawGrid, rowLabels: rawLabels, bloomIntensity = 1.2, dpr = [1, 1.5], label, reducedMotion = false }) {
   const [hover, setHover] = useState(null)
+  const [zoom, setZoom] = useState(false) // off until clicked, so the wheel scrolls the page past the scene
   // A surface needs a value in every cell, so only complete days are drawn in 3D; today's
   // partial row (hours after now are unobserved) stays in the 2D grid.
   const keep = rawGrid.map((row) => row.every((v) => v != null))
@@ -85,10 +86,10 @@ export default function HeatmapTerrain({ grid: rawGrid, rowLabels: rawLabels, bl
   const [frameRef, active] = useSceneActive()
   const maxKwh = Math.max(0.001, ...grid.flat().filter((v) => v != null))
   return (
-    <div ref={frameRef} className="relative w-full" style={{ height: 'min(400px, 70vw)', minHeight: 260 }}>
+    <div ref={frameRef} className="gp-scene relative w-full" onPointerDown={() => setZoom(true)} onPointerLeave={() => setZoom(false)} style={{ height: 'min(400px, 70vw)', minHeight: 260 }}>
       <Canvas frameloop={active ? 'always' : 'never'} camera={{ position: [0, 6.5, 8], fov: 40 }} dpr={dpr}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15 }}
-        aria-label={label} role="img" style={{ background: 'transparent', touchAction: 'none' }}>
+        aria-label={label} role="img" style={{ background: 'transparent' }}>
         {/* Neutral light so the vertex colours read as the same heat scale as the 2D grid. */}
         <ambientLight intensity={0.85} />
         <directionalLight position={[3, 10, 6]} intensity={0.9} />
@@ -97,11 +98,11 @@ export default function HeatmapTerrain({ grid: rawGrid, rowLabels: rawLabels, bl
           <Html key={l + d} position={[-WIDTH / 2 - 0.9, 0, (d / Math.max(1, rowLabels.length - 1) - 0.5) * DEPTH]} {...LABEL}>{l}</Html>
         ))}
         {[0, 6, 12, 18, 23].map((h) => <Html key={h} position={[(h / 23 - 0.5) * WIDTH, 0, DEPTH / 2 + 0.5]} {...LABEL}>{`${String(h).padStart(2, '0')}:00`}</Html>)}
-        <OrbitControls target={[0, 0.8, 0]} enableDamping dampingFactor={0.05} minDistance={5} maxDistance={28} maxPolarAngle={Math.PI / 2.05} />
+        <OrbitControls enableZoom={zoom} target={[0, 0.8, 0]} enableDamping dampingFactor={0.05} minDistance={5} maxDistance={28} maxPolarAngle={Math.PI / 2.05} />
         {bloomIntensity > 0 && <EffectComposer><Bloom intensity={bloomIntensity} luminanceThreshold={0.25} luminanceSmoothing={0.9} mipmapBlur /></EffectComposer>}
       </Canvas>
       <div aria-live="polite" className="gp-tooltip" style={{ left: 12, top: 12 }}>
-        {hover && hover.kwh != null ? <><span className="gp-num text-teal">{rowLabels[hover.d]} {String(hover.h).padStart(2, '0')}:00</span> · {hover.kwh.toFixed(1)} kWh</> : 'Hover the terrain to read a cell'}
+        {hover && hover.kwh != null ? <><span className="gp-num text-teal">{rowLabels[hover.d]} {String(hover.h).padStart(2, '0')}:00</span> · {hover.kwh.toFixed(1)} kWh</> : 'Point at or tap the terrain to read a cell'}
       </div>
     </div>
   )

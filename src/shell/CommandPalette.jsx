@@ -48,7 +48,11 @@ export function CommandPalette() {
 
   useEffect(() => {
     function onKey(e) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setOpen(!useGridStore.getState().commandPaletteOpen) }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        const isOpen = useGridStore.getState().commandPaletteOpen
+        if (isOpen || !document.querySelector('[aria-modal="true"]')) setOpen(!isOpen) // never on top of another dialog
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -59,7 +63,9 @@ export function CommandPalette() {
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return commands.filter((c) => c.group !== 'Households').concat(commands.filter((c) => c.group === 'Households').slice(0, 4))
-    return commands.map((c) => ({ c, s: score(c, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.c).slice(0, 30)
+    const hits = commands.map((c) => ({ c, s: score(c, q) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.c).slice(0, 30)
+    // Best match first, and each group once: groups follow the order of their best match.
+    return [...new Set(hits.map((c) => c.group))].flatMap((g) => hits.filter((c) => c.group === g))
   }, [commands, query])
 
   useEffect(() => { document.getElementById(`cmd-${results[active]?.id}`)?.scrollIntoView({ block: 'nearest' }) }, [active, results])
@@ -85,7 +91,7 @@ export function CommandPalette() {
             aria-controls="cmd-list"
             aria-activedescendant={results[active] ? `cmd-${results[active].id}` : undefined}
             aria-label="Search pages, households and actions"
-            className="flex-1 h-13 bg-transparent outline-none text-base text-ink placeholder:text-dim"
+            className="gp-focus-inset flex-1 min-w-0 px-2 h-13 bg-transparent outline-none text-base text-ink placeholder:text-dim"
             placeholder="Search pages, households, actions…"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setActive(0) }}

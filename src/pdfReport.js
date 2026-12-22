@@ -8,6 +8,7 @@ import { msToT, dayToDate } from './sim/clock'
 import { buildReport } from './ai/report'
 import { askClaude, isAIBackendAvailable } from './utils/aiClient'
 import { TOKENS } from './theme/tokens'
+import { num } from './utils/format'
 
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16))
 const C = { void: rgb(TOKENS.void), panel: rgb(TOKENS.surfaceRaised), cyan: rgb(TOKENS.cyan), teal: rgb(TOKENS.teal), warn: rgb(TOKENS.warn), crit: rgb(TOKENS.critical), good: rgb(TOKENS.good), text: rgb(TOKENS.text), muted: [150, 168, 182] }
@@ -71,7 +72,7 @@ export async function generatePDFReport(hhIdx, { scenarios = [], brand = 'GridPu
   y += lines.length * 4.6 + 6
 
   const kpis = [
-    ['Typical day', `${report.kpis.dailyKwh.toFixed(0)} kWh`, C.cyan],
+    ['Typical day', `${num(report.kpis.dailyKwh)} kWh`, C.cyan],
     ['Monthly bill (ToD)', rs(report.kpis.bill), C.teal],
     ['Carbon / month', `${Math.round(report.kpis.carbonMonthKg)} kg CO2`, C.good],
     ['Efficiency', `${report.kpis.effScore}/100 (#${report.kpis.rank})`, report.kpis.effScore >= 71 ? C.good : report.kpis.effScore >= 40 ? C.warn : C.crit],
@@ -100,7 +101,7 @@ export async function generatePDFReport(hhIdx, { scenarios = [], brand = 'GridPu
     ink(C.muted); doc.setFontSize(8); doc.setFont('helvetica', 'normal')
     doc.text(`${d.label} ${d.kwh.toFixed(0)}`, M + k * bw + bw / 2, y + chartH + 5, { align: 'center' })
   })
-  ink(C.muted); doc.setFontSize(8); doc.text(`dashed = typical day (${report.kpis.dailyKwh.toFixed(0)} kWh)`, W - M, y - 1, { align: 'right' })
+  ink(C.muted); doc.setFontSize(8); doc.text(`dashed = typical day (${num(report.kpis.dailyKwh)} kWh)`, W - M, y - 1, { align: 'right' })
   y += chartH + 14
 
   y = heading('Tariff comparison (monthly, ToD)', y)

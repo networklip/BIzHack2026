@@ -23,6 +23,7 @@ import { PageHeader, Panel, PanelHeader, Stat, Tabs, TabPanel, Button, IconButto
 import { BillTab } from './household/BillTab'
 import { PlanTab } from './household/PlanTab'
 import { PDFProgressOverlay, usePDFReport } from '../PDFOverlay'
+import { num, signedPct } from '../utils/format'
 
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
 const EMPTY = []
@@ -74,13 +75,13 @@ const UsageTab = memo(function UsageTab({ idx, T, scenarios, isLive }) {
             ] }}
             options={chartOptions({ legend: true, y: { title: 'kWh per hour' }, plugins: { nowLine: { index: hour + frac, label: isLive ? 'Now' : 'Replay' }, band: { from: 17, to: 21 } } })}
             role="img"
-            aria-label={`Hourly use today against the usual day; ${consumedToday(idx, T, scenarios).toFixed(0)} kWh so far.`}
+            aria-label={`Hourly use today against the usual day; ${num(consumedToday(idx, T, scenarios))} kWh so far.`}
           />
         </div>
       </Panel>
       <LiveFeed idx={idx} />
       <Panel>
-        <PanelHeader title="Last 14 days" description={`Daily kWh; typical day ${dailyKwh(idx).toFixed(0)} kWh.`} />
+        <PanelHeader title="Last 14 days" description={`Daily kWh; typical day ${num(dailyKwh(idx))} kWh.`} />
         <div className="gp-chart" style={{ height: 200 }}>
           <Bar
             data={{ labels: history.map((_, k) => dayToDate(day - 14 + k).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })), datasets: [{ label: 'kWh', data: history, backgroundColor: SERIES[0], borderRadius: 4, maxBarThickness: 24 }] }}
@@ -94,7 +95,7 @@ const UsageTab = memo(function UsageTab({ idx, T, scenarios, isLive }) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {bands.map(([label, a, b]) => {
             const s = profileShare(idx, a, b) // wraps past midnight for the night band
-            return <Stat key={label} label={label} value={`${Math.round(s * 100)}%`} unit={`${(s * dailyKwh(idx)).toFixed(0)} kWh a day`} />
+            return <Stat key={label} label={label} value={`${Math.round(s * 100)}%`} unit={`${num((s * dailyKwh(idx)))} kWh a day`} />
           })}
         </div>
       </Panel>
@@ -120,7 +121,7 @@ const InsightsTab = memo(function InsightsTab({ idx, T, scenarios }) {
   const recs = recommendationsFor(idx)
   const rows = [
     { icon: LineChart, tone: 'cyan', name: 'Demand forecast', value: `${Math.max(...tonight).toFixed(1)} kWh at ${formatHourLabel(peakH)}`, how: 'Median of the same hour on recent days of the same kind (weekday or weekend).', note: `Tonight’s peak hour for ${hh.id}` },
-    { icon: Siren, tone: flagged.length ? 'critical' : 'good', name: 'Anomaly detection', value: flagged.length ? `${flagged.length} hour${flagged.length > 1 ? 's' : ''} flagged today` : `No anomalies in ${hour} completed hours`, how: `Hourly: robust z-score vs the same hour on recent days of the same kind. Live: rolling z-score on 2 s readings (F1 ${stream.f1.toFixed(2)} on injected faults).`, note: flagged.map((r) => `${formatHourLabel(r.hour)} ${r.ratio > 0 ? '+' : ''}${Math.round(r.ratio * 100)}%`).join(' · ') || 'Only completed hours are scored' },
+    { icon: Siren, tone: flagged.length ? 'critical' : 'good', name: 'Anomaly detection', value: flagged.length ? `${flagged.length} hour${flagged.length > 1 ? 's' : ''} flagged today` : `No anomalies in ${hour} completed hours`, how: `Hourly: robust z-score vs the same hour on recent days of the same kind. Live: rolling z-score on 2 s readings (F1 ${stream.f1.toFixed(2)} on injected faults).`, note: flagged.map((r) => `${formatHourLabel(r.hour)} ${signedPct(r.ratio, 0)}`).join(' · ') || 'Only completed hours are scored' },
     { icon: Users, tone: 'violet', name: 'Behaviour cluster', value: cl.name, how: `k-means (k = 5) on 14-day average load shape + weekend ratio; fleet silhouette ${c.silhouette.toFixed(2)}.`, note: peers.length ? `Same cluster: ${peers.map((p) => p.id).join(', ')}` : 'The only member of its cluster' },
     { icon: Zap, tone: 'warn', name: 'Peak contribution', value: `${(contribution * 100).toFixed(1)}% of the fleet peak`, how: 'This meter’s expected draw at the forecast fleet peak hour, as a share of the fleet total.', note: `${Math.round(peakShare(idx) * 100)}% of its day is in the 17–22 h window` },
     { icon: IndianRupee, tone: 'good', name: 'Bill estimate', value: `${rupees(billProjected(idx, T, scenarios))} this month`, how: 'Bill so far (observed, ToD) plus the typical bill for the rest of the month.', note: `Weekly backtest error for this meter: ${rupees(billRow.error)} (${((billRow.error / billRow.actual) * 100).toFixed(1)}%)` },
@@ -173,9 +174,9 @@ const ReportView = memo(function ReportView({ idx, T, scenarios }) {
         <p className="text-base text-ink leading-relaxed max-w-[80ch]">{r.summary}</p>
       </Panel>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Typical day" value={`${r.kpis.dailyKwh.toFixed(0)} kWh`} unit={`${Math.abs(r.kpis.vsFleet).toFixed(0)}% ${r.kpis.vsFleet >= 0 ? 'above' : 'below'} fleet average`} />
+        <Stat label="Typical day" value={`${num(r.kpis.dailyKwh)} kWh`} unit={`${Math.abs(r.kpis.vsFleet).toFixed(0)}% ${r.kpis.vsFleet >= 0 ? 'above' : 'below'} fleet average`} />
         <Stat label="Monthly bill" value={rupees(r.kpis.bill)} unit="with ToD pricing" tone="teal" />
-        <Stat label="Carbon / month" value={`${Math.round(r.kpis.carbonMonthKg)} kg`} unit={`CO₂ at ${EMISSION_FACTOR} kg/kWh`} />
+        <Stat label="Carbon / month" value={`${num(r.kpis.carbonMonthKg)} kg`} unit={`CO₂ at ${EMISSION_FACTOR} kg/kWh`} />
         <Stat label="Efficiency" value={`${r.kpis.effScore}/100`} unit={`${r.kpis.effBand} · rank #${r.kpis.rank} of ${HH.length}`} tone={efficiencyBand(r.kpis.effScore).tone} />
       </div>
       <div className="grid xl:grid-cols-2 gap-4">
@@ -185,7 +186,7 @@ const ReportView = memo(function ReportView({ idx, T, scenarios }) {
             { key: 'when', label: 'When', primary: true },
             { key: 'kwh', label: 'Observed', align: 'right', render: (a) => <span className="gp-num">{a.kwh.toFixed(1)} kWh</span> },
             { key: 'expected', label: 'Expected', align: 'right', render: (a) => <span className="gp-num text-muted">{a.expected.toFixed(1)} kWh</span> },
-            { key: 'ratio', label: 'Deviation', align: 'right', render: (a) => <span className={cx('gp-num text-tone', a.ratio > 0 ? 'tone-critical' : 'tone-warn')}>{a.ratio > 0 ? '+' : ''}{Math.round(a.ratio * 100)}%</span> },
+            { key: 'ratio', label: 'Deviation', align: 'right', render: (a) => <span className={cx('gp-num text-tone', a.ratio > 0 ? 'tone-critical' : 'tone-warn')}>{signedPct(a.ratio, 0)}</span> },
           ]} />
         </Panel>
         <Panel>
@@ -243,12 +244,12 @@ export default function PageHousehold({ idx }) {
         </>}
       />
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
-        <Stat label="Typical day" value={`${dailyKwh(idx).toFixed(0)} kWh`} unit={`${hh.avgKwh} kWh/h average`} />
-        <Stat label="Today so far" value={`${consumedToday(idx, T, scenarios).toFixed(0)} kWh`} unit={isLive ? 'since 00:00 IST' : 'at the replay time'} live={isLive} />
+        <Stat label="Typical day" value={`${num(dailyKwh(idx))} kWh`} unit={`${hh.avgKwh} kWh/h average`} />
+        <Stat label="Today so far" value={`${num(consumedToday(idx, T, scenarios))} kWh`} unit={isLive ? 'since 00:00 IST' : 'at the replay time'} live={isLive} />
         <Stat label="Monthly bill" value={rupees(bill(idx))} unit="typical month, ToD pricing" tone="teal" />
         <Stat label="Bill so far" value={rupees(billSoFar(idx, T, scenarios))} unit={`${rupees(billProjected(idx, T, scenarios))} projected`} tone="teal" live={isLive} />
         <Stat label="Efficiency" value={hh.effScore} unit={eff.label} tone={eff.tone} />
-        <Stat label="Carbon / day" value={`${Math.round(dailyKwh(idx) * EMISSION_FACTOR)} kg`} unit="CO₂" />
+        <Stat label="Carbon / day" value={`${num(dailyKwh(idx) * EMISSION_FACTOR)} kg`} unit="CO₂" />
       </div>
       <Tabs label="Household sections" idPrefix="hh" tabs={TABS} value={tab} onChange={setTab} className="mb-4" />
       <TabPanel id="usage" value={tab} idPrefix="hh"><UsageTab idx={idx} T={tm} scenarios={scenarios} isLive={isLive} /></TabPanel>

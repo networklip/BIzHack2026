@@ -1,6 +1,6 @@
 /**
  * GridPulse AI assistant. Docked as a right-hand panel that pushes content on desktop
- * (≥1024px); a full-screen sheet with a focus trap on smaller screens. Answers stream in,
+ * (≥1440px); a modal sheet with a focus trap on narrower screens. Answers stream in,
  * render as markdown, and dashboard actions arrive as tool calls shown as chips.
  */
 import { useEffect, useRef, useState } from 'react'
@@ -41,6 +41,8 @@ export function buildContext(state) {
     nowT: msToT(state.clockMs),
     dataSource: state.dataSource,
     myHousehold: state.myHousehold,
+    budgets: state.plan.budgets,
+    monthlyTarget: state.plan.budgets[state.myHousehold],
     selectedHousehold: state.currentPage === 'household' && state.selectedHousehold != null ? `HH-${String(state.selectedHousehold + 1).padStart(2, '0')}` : null,
     filters: { zone: state.filters.zone, type: state.filters.type, city: state.filters.city },
     timeline: state.timelineMode,
@@ -93,15 +95,20 @@ export default function ChatPanel({ docked }) {
   const prefs = mergeSettings(settings).ai
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
-  const [online, setOnline] = useState(isAIBackendAvailable())
+  const [online, setOnline] = useState(null) // null until the one-time probe answers
   const abortRef = useRef(null)
   const endRef = useRef(null)
   const inputRef = useRef(null)
   const trapRef = useFocusTrap(open && !docked, () => setOpen(false), { initialFocus: 'textarea' })
 
-  useEffect(() => { probeAIBackend().then(() => setOnline(isAIBackendAvailable())); return onAIBackendChange(setOnline) }, [])
+  useEffect(() => {
+    let alive = true
+    probeAIBackend().then(() => { if (alive) setOnline(isAIBackendAvailable()) })
+    const off = onAIBackendChange(setOnline)
+    return () => { alive = false; off(); abortRef.current?.abort() }
+  }, [])
   useEffect(() => { if (open) endRef.current?.scrollIntoView({ block: 'end' }) }, [history, open])
-  useEffect(() => { if (open && docked) setTimeout(() => inputRef.current?.focus(), 50) }, [open, docked])
+  useEffect(() => { if (open && docked) inputRef.current?.focus() }, [open, docked])
   useEffect(() => {
     if (!open || !docked) return undefined
     const onKey = (e) => { if (e.key === 'Escape' && !useGridStore.getState().commandPaletteOpen) setOpen(false) }
@@ -151,18 +158,20 @@ export default function ChatPanel({ docked }) {
   const hasUser = history.some((m) => m.role === 'user')
 
   return (
+    <>
+    {!docked && <div className="gp-overlay" style={{ zIndex: 39 }} aria-hidden="true" onClick={() => setOpen(false)} />}
     <aside
       ref={docked ? undefined : trapRef}
       role={docked ? 'complementary' : 'dialog'}
       aria-modal={docked ? undefined : true}
       aria-label="GridPulse AI assistant"
-      className={cx('fixed z-40 flex flex-col bg-raised border-line-strong', docked ? 'top-0 right-0 bottom-0 w-[var(--gp-chat-w)] border-l' : 'inset-0')}
+      className={cx('fixed z-40 flex flex-col bg-raised border-line-strong', docked ? 'top-0 right-0 bottom-0 w-[var(--gp-chat-w)] border-l' : 'inset-y-0 right-0 w-full sm:w-[420px] sm:border-l')}
     >
       <div className="flex items-center justify-between gap-2 px-4 h-11 border-b border-line flex-shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <Sparkles size={16} aria-hidden="true" className="text-teal" />
           <h2 className="gp-h2">Assistant</h2>
-          <Badge tone={online ? 'good' : 'warn'} icon={online ? Sparkles : Cpu} title={online ? 'Answers stream from Claude via the server proxy' : 'Claude isn’t configured here — answering on-device from dashboard data'}>{online ? 'Claude' : 'On-device'}</Badge>
+          {online !== null && <Badge tone={online ? 'good' : 'warn'} icon={online ? Sparkles : Cpu} title={online ? 'Answers stream from Claude via the server proxy' : 'Claude isn’t configured here — answering on-device from dashboard data'}>{online ? 'Claude' : 'On-device'}</Badge>}
         </div>
         <div className="flex gap-1">
           {history.length > 0 && <IconButton icon={Trash2} label="Clear conversation" onClick={() => useGridStore.getState().clearChat()} />}
@@ -212,7 +221,8 @@ export default function ChatPanel({ docked }) {
           ? <IconButton icon={Square} label="Stop generating" tone="critical" variant="primary" onClick={() => abortRef.current?.abort()} />
           : <IconButton icon={Send} label="Send message" variant="primary" disabled={!input.trim()} type="submit" />}
       </form>
-      {prefs.showPoweredBy && <div className="gp-caption text-center pb-2">{online ? 'Powered by Claude' : 'On-device answers from dashboard data'}</div>}
+      {prefs.showPoweredBy && online !== null && <div className="gp-caption text-center pb-2">{online ? 'Powered by Claude' : 'On-device answers from dashboard data'}</div>}
     </aside>
+    </>
   )
 }

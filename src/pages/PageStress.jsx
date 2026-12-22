@@ -4,7 +4,7 @@
  * with the reading that raised it against its expected band, with acknowledge / resolve
  * and undo.
  */
-import { useMemo, useState } from 'react'
+import { memo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Bar } from 'react-chartjs-2'
 import { X, Download, CheckCheck, CloudLightning, RotateCcw, House, Check, Eye, Undo2 } from 'lucide-react'
@@ -15,7 +15,7 @@ import { FEEDER_CAPACITY_KW, rateAt } from '../sim/fleet'
 import { stressAt, typicalStress, energy } from '../sim/selectors'
 import { stressBand, typeTone, SEVERITY_TONE } from '../sim/status'
 import { SCENARIO_TYPES, activeScenarios } from '../sim/scenarios'
-import { splitT, msToT, formatHourLabel } from '../sim/clock'
+import { splitT, msToT, formatHourLabel, minuteT } from '../sim/clock'
 import { alertTime, isOpen } from '../store/alertSlice'
 import { chartOptions, HOUR_LABELS, TOKENS, alpha } from '../charts/theme'
 import { PageHeader, Panel, PanelHeader, Button, Badge, ChipGroup, Drawer, EmptyState, Switch, toast, cx } from '../components/ui'
@@ -23,7 +23,7 @@ import { StressGauge, Sparkline } from '../components/viz'
 
 const EMPTY = []
 
-export function ScenarioPanel() {
+function ScenarioPanel() {
   const scenarios = useScenarios()
   const clockMs = useGridStore((s) => s.clockMs)
   const trigger = useGridStore((s) => s.triggerScenario)
@@ -31,8 +31,8 @@ export function ScenarioPanel() {
   const active = activeScenarios(scenarios, msToT(clockMs))
   return (
     <Panel>
-      <PanelHeader title="Trigger an event" description="Perturb the simulation and watch detection, alerts, the briefing and this planner respond." />
-      <div className="grid sm:grid-cols-2 gap-2">
+      <PanelHeader title="Trigger an event" description="Perturb the simulation and watch detection, alerts and this planner respond." />
+      <div className="grid sm:grid-cols-2 xl:grid-cols-1 gap-2">
         {Object.entries(SCENARIO_TYPES).map(([type, s]) => {
           const on = active.find((a) => a.type === type)
           return (
@@ -116,14 +116,14 @@ function AlertFeed() {
   const visible = alerts.filter((a) => (statusFilter === 'all' || a.status === statusFilter) && (severity === 'all' || a.severity === severity))
   const setStatus = (v) => setParams((p) => { const n = new URLSearchParams(p); n.set('alerts', v); return n }, { replace: true })
   return (
-    <Panel padded={false} className="flex flex-col xl:max-h-[calc(100vh-120px)] xl:sticky xl:top-14">
+    <Panel padded={false} className="flex flex-col max-h-[620px]">
       <div className="p-4 border-b border-line">
         <PanelHeader title="Alert triage" className="mb-2" action={<div className="flex gap-1">
           {(counts.open || 0) > 0 && <Button size="sm" variant="ghost" icon={CheckCheck} onClick={() => { useGridStore.getState().acknowledgeAllOpen(); toast.info('All open alerts acknowledged') }}>Ack all</Button>}
           <Button size="sm" variant="ghost" icon={Download} onClick={() => { const n = exportData(); toast.success(`Exported ${n} alerts as ${format.toUpperCase()}`) }}>{format.toUpperCase()}</Button>
         </div>} />
         <ChipGroup label="Alert status" value={statusFilter} onChange={setStatus} options={[['open', 'Open'], ['acknowledged', 'Acknowledged'], ['resolved', 'Resolved'], ['all', 'All']].map(([v, l]) => ({ value: v, label: `${l} ${v === 'all' ? alerts.length : counts[v] || 0}` }))} />
-        <ChipGroup className="mt-2" label="Severity" value={severity} onChange={setSeverity} options={['all', 'critical', 'warning', 'info'].map((s) => ({ value: s, label: s === 'all' ? 'Any severity' : s, tone: SEVERITY_TONE[s] || 'cyan' }))} />
+        <ChipGroup className="mt-2" label="Severity" value={severity} onChange={setSeverity} options={['all', 'critical', 'warning', 'info'].map((s) => ({ value: s, label: s === 'all' ? 'Any severity' : s[0].toUpperCase() + s.slice(1), tone: SEVERITY_TONE[s] || 'cyan' }))} />
       </div>
       <div className="flex-1 overflow-y-auto" aria-live="polite">
         {visible.length === 0 ? (
@@ -133,7 +133,7 @@ function AlertFeed() {
             {visible.map((a) => {
               const tone = SEVERITY_TONE[a.severity] || 'cyan'
               return (
-                <li key={a.id} className="border-b border-line/50">
+                <li key={a.id} className="border-b border-line">
                   <button type="button" onClick={() => setOpenId(a.id)} className={cx('w-full text-left flex gap-3 p-3 hover:bg-cyan/5 min-h-[56px]', `tone-${tone}`, a.status === 'resolved' && 'opacity-70')}>
                     <span aria-hidden="true" className="gp-dot text-tone mt-1.5" />
                     <span className="flex-1 min-w-0">
@@ -156,13 +156,32 @@ function AlertFeed() {
   )
 }
 
+const typical = typicalStress()
+
+const StressTrend = memo(function StressTrend({ T, scenarios, isLive }) {
+  const { day, hour } = splitT(T)
+  const observed = Array.from({ length: 24 }, (_, h) => (h <= hour ? (energy(null, day * 24 + h, Math.min(day * 24 + h + 1, T), scenarios) / Math.max(1e-3, Math.min(1, T - (day * 24 + h))) / FEEDER_CAPACITY_KW) * 100 : null))
+  return (
+    <Panel>
+      <PanelHeader title="24-hour stress" description="Bars = observed today up to now · line = typical day · shaded = 17–22 h ToD peak." />
+      <div className="gp-chart" style={{ height: 300 }}>
+        <Bar
+          data={{ labels: HOUR_LABELS, datasets: [
+            { type: 'bar', label: 'Observed', data: observed, backgroundColor: observed.map((v) => (v == null ? 'transparent' : alpha(stressBand(v).color, 0.45))), borderColor: observed.map((v) => (v == null ? 'transparent' : stressBand(v).color)), borderWidth: 1, borderRadius: 3 },
+            { type: 'line', label: 'Typical', data: typical, borderColor: TOKENS.textDim, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+          ] }}
+          options={chartOptions({ legend: true, y: { max: 110, format: (v) => `${v}%` }, plugins: { band: { from: 17, to: 21 }, nowLine: { index: hour, label: isLive ? 'Now' : formatHourLabel(hour) } } })}
+          role="img" aria-label="Observed grid stress per hour today against the typical day"
+        />
+      </div>
+    </Panel>
+  )
+})
+
 export default function PageStress() {
   const { T, isLive, label } = useViewTime()
   const scenarios = useScenarios()
-  const { day, hour } = splitT(T)
   const [shed, setShed] = useState([])
-  const typical = useMemo(() => typicalStress(), [])
-  const observed = Array.from({ length: 24 }, (_, h) => (h <= hour ? (energy(null, day * 24 + h, Math.min(day * 24 + h + 1, T), scenarios) / Math.max(1e-3, Math.min(1, T - (day * 24 + h))) / FEEDER_CAPACITY_KW) * 100 : null))
   const base = stressAt(T, scenarios)
   const candidates = HH.map((hh, idx) => ({ hh, idx, kw: rateAt(idx, T, scenarios) })).filter((c) => c.hh.type !== 'Residential').sort((a, b) => b.kw - a.kw).slice(0, 6)
   const shedKw = shed.reduce((s, idx) => s + rateAt(idx, T, scenarios) * 0.6, 0)
@@ -171,14 +190,14 @@ export default function PageStress() {
 
   return (
     <div>
-      <PageHeader eyebrow="Grid" title="Grid stress" description={`Fleet draw as a share of feeder capacity (${FEEDER_CAPACITY_KW.toFixed(0)} kW) ${isLive ? 'right now' : `at ${label}`}, the load-shedding planner and alert triage.`} />
+      <PageHeader title="Grid stress" description={`Fleet draw as a share of feeder capacity (${FEEDER_CAPACITY_KW.toFixed(0)} kW) ${isLive ? 'right now' : `at ${label}`}, the load-shedding planner and alert triage.`} />
       <div className="grid xl:grid-cols-[minmax(0,1fr)_380px] gap-4">
-        <div className="grid gap-4 min-w-0">
+        <div className="grid gap-4 min-w-0 content-start">
           <div className="grid lg:grid-cols-2 gap-4">
             <Panel className={cx('text-center', `tone-${band.tone}`)}>
               <PanelHeader title="Feeder load" action={<Badge tone={isLive ? 'good' : 'cyan'} dot live={isLive}>{isLive ? 'Live' : 'Replay'}</Badge>} />
               <div className="flex justify-center"><StressGauge value={after} /></div>
-              <div className="gp-num text-xl text-tone glow-tone -mt-6" aria-live="polite">{Math.round(Math.min(after, 100))}%</div>
+              <div className="gp-num text-xl text-tone -mt-6" aria-live="polite">{Math.round(Math.min(after, 100))}%</div>
               <div className="text-sm text-tone mt-1">{band.label} — {band.advice}</div>
               {shed.length > 0 && <p className="text-sm text-good mt-2">−{(base - after).toFixed(1)} pts after curtailing {shed.length} meter{shed.length > 1 ? 's' : ''} ({shedKw.toFixed(0)} kW)</p>}
               {base > 100 && <p className="gp-caption mt-1">Raw load {Math.round(base)}% — above capacity.</p>}
@@ -203,22 +222,12 @@ export default function PageStress() {
               </ul>
             </Panel>
           </div>
-          <Panel>
-            <PanelHeader title="24-hour stress" description="Bars = observed today up to now · line = typical day · shaded = 17–22 h ToD peak." />
-            <div style={{ height: 220 }}>
-              <Bar
-                data={{ labels: HOUR_LABELS, datasets: [
-                  { type: 'bar', label: 'Observed', data: observed, backgroundColor: observed.map((v) => (v == null ? 'transparent' : alpha(stressBand(v).color, 0.45))), borderColor: observed.map((v) => (v == null ? 'transparent' : stressBand(v).color)), borderWidth: 1, borderRadius: 3 },
-                  { type: 'line', label: 'Typical', data: typical, borderColor: TOKENS.textDim, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
-                ] }}
-                options={chartOptions({ legend: true, y: { max: 110, format: (v) => `${v}%` }, plugins: { band: { from: 17, to: 21 }, nowLine: { index: hour, label: isLive ? 'Now' : formatHourLabel(hour) } } })}
-                role="img" aria-label="Observed grid stress per hour today against the typical day"
-              />
-            </div>
-          </Panel>
+          <StressTrend T={minuteT(T)} scenarios={scenarios} isLive={isLive} />
+        </div>
+        <div className="grid gap-4 min-w-0 content-start">
+          <AlertFeed />
           <ScenarioPanel />
         </div>
-        <AlertFeed />
       </div>
     </div>
   )

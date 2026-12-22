@@ -24,7 +24,7 @@ The distinguishing mechanism is showing insight a household's physical electrici
 - The viewer has a "My home" household (default HH-06); Home, Community and the assistant personalise to it.
 - India-specific grid constants: ₹/kWh tariff tiers (Standard/Commercial/Industrial/Green/Agricultural), 0.82 kg CO₂/kWh emission factor, IST peak hours 17:00–22:00.
 - Household fleet is a fixed synthetic dataset (`src/data/households.js`) with zones (North/South/East/West), types (Residential/Commercial/Industrial), solar flag, tariff, efficiency score, and the behaviour the simulation gives each meter. `src/sim/` turns it into one deterministic hourly world (history, today, live readings, scenarios); `src/ai/` runs the five models on it in the browser.
-- Live data path: the on-device engine is the data source. A WebSocket is strictly opt-in via `VITE_WS_URL`. The only server code is `api/claude.js` (Vercel function) for the assistant; without `CLAUDE_API_KEY` the assistant answers on-device. PDF reports, shareable report links, a command palette, a guided tour, demo scenario triggers and a docked assistant are part of the experience.
+- Live data path: the on-device engine is the data source. A WebSocket is strictly opt-in via `VITE_WS_URL`. The only server code is `api/claude.js` (Vercel function) for the assistant; without `CLAUDE_API_KEY` the assistant answers on-device. PDF reports, shareable report links, monthly bill targets with a savings plan, CSV export of the household table, a command palette, a guided tour, demo scenario triggers and a docked assistant are part of the experience.
 
 ## Capabilities and Constraints
 

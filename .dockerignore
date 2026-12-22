@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.vercel
+.env*
+!.env.example
+.claude
+.impeccable
+.superpowers
+test-results
+playwright-report
+*.log

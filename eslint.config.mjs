@@ -30,24 +30,19 @@ export default [
     },
   },
   {
-    files: ['src/**/*.test.js'],
-    languageOptions: { globals: { ...globals.node } },
-  },
-  {
     files: ['tests/**/*.js', 'playwright.visual.config.js'],
     languageOptions: { globals: { ...globals.node, ...globals.browser }, sourceType: 'commonjs' },
   },
   {
-    files: ['api/**/*.js', 'vite.config.js', 'playwright.config.js', 'tailwind.config.js', 'postcss.config.js', 'scripts/**/*.js'],
+    files: ['tests/unit/**/*.js'],
+    languageOptions: { sourceType: 'module' },
+  },
+  {
+    files: ['api/**/*.js', 'vite.config.js', 'playwright.config.js', 'tailwind.config.js', 'postcss.config.mjs', 'scripts/**/*.js'],
     languageOptions: { globals: { ...globals.node }, sourceType: 'module' },
   },
   {
     files: ['api/**/*.js'],
-    ignores: ['api/**/*.test.js'],
     languageOptions: { sourceType: 'commonjs' },
-  },
-  {
-    files: ['api/**/*.test.js'],
-    languageOptions: { sourceType: 'module', globals: { ...globals.node } },
   },
 ]

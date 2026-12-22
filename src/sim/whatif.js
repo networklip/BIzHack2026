@@ -20,8 +20,9 @@ export function simulateBill(idx, { tariff, shiftPct = 0, addSolar = false, effi
 
   let kwh = monthlyKwh
   if (efficiencyUpgrade) kwh *= hh.type === 'Residential' ? 0.9 : 0.93
-  if (addSolar && !hh.solar) kwh -= kwh * daytimeShare * SOLAR_SELF_USE
+  // Panels only offset daytime draw, so the evening peak is worked out before they come off.
   const peakKwh = kwh * share * (1 - shiftPct / 100)
+  if (addSolar && !hh.solar) kwh -= kwh * daytimeShare * SOLAR_SELF_USE
   const scenarioBill = Math.round(kwh * rate + peakKwh * rate * TOD_SURCHARGE)
 
   return {

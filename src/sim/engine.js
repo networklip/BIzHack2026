@@ -32,12 +32,12 @@ function expectedKw(i, T) {
 
 function sample(i, T, scenarios) {
   const kw = rateAt(i, T, scenarios) * (1 + noise())
-  return { kw, expected: expectedKw(i, T) }
+  return { kw, expected: expectedKw(i, T), hourIndex: Math.floor(T) }
 }
 
 function describe(i, reading, scenarios, T) {
   const hh = FLEET[i]
-  // Compare with the meter's recent normal level, not the weekly expectation, so a
+  // Compare with the meter's recent normal level, not the usual-day expectation, so a
   // quiet Sunday doesn't turn a surge into a "drop".
   const normal = reading.expected * (1 + reading.baseline)
   const ratio = reading.kw / Math.max(normal, 1e-6)
@@ -51,7 +51,7 @@ function describe(i, reading, scenarios, T) {
     type: ratio < 0.5 ? 'OUTAGE' : 'ANOMALY',
     severity: Math.abs(ratio - 1) >= 0.6 ? 'critical' : 'warning',
     message,
-    detail: cause.length ? `During scenario: ${cause.join(', ')}` : 'Rolling z-score above 3.5 on two consecutive readings',
+    detail: cause.length ? `During scenario: ${cause.join(', ')}` : 'Well outside the meter’s recent band on consecutive readings',
     reading: { kw: reading.kw, expected: normal },
   }
 }
@@ -67,7 +67,7 @@ export function warmUp(nowMs) {
     const T = msToT(nowMs - k * TICK_MS)
     for (let i = 0; i < N; i++) {
       const r = sample(i, T, [])
-      detectors[i].push(r.kw, r.expected)
+      detectors[i].push(r.kw, r.expected, r.hourIndex)
     }
   }
 }
@@ -85,10 +85,12 @@ export function tick(nowMs, scenarios) {
   const clear = []
   for (let i = 0; i < N; i++) {
     const r = sample(i, T, scenarios)
-    const out = detectors[i].push(r.kw, r.expected)
-    // expected = the meter's recent normal level (weekly expectation × learned offset)
+    const wasFlagged = detectors[i].flagged
+    const out = detectors[i].push(r.kw, r.expected, r.hourIndex)
+    // expected = the meter's recent normal level (usual-day expectation × learned offset)
     readings[FLEET[i].id] = { t: nowMs, kw: r.kw, expected: r.expected * (1 + out.baseline), r: out.r, z: out.z, flagged: out.flagged }
-    if (out.event === 'raised') raise.push(describe(i, { ...r, baseline: out.baseline }, scenarios, T))
+    // A fault already under way when the page opens is found during warm-up: report it now.
+    if (out.event === 'raised' || (first && wasFlagged && out.flagged)) raise.push(describe(i, { ...r, baseline: out.baseline }, scenarios, T))
     if (out.event === 'cleared') clear.push(`${FLEET[i].id}:ANOMALY`)
   }
 

@@ -23,10 +23,17 @@ const LIMITS = { chat: { maxTokens: 2000, effort: 'low' }, report: { maxTokens: 
 const MAX_MESSAGES = 12
 const MAX_MESSAGE_CHARS = 4000
 const MAX_TOOL_ROUNDS = 3
-const RATE = { windowMs: 60_000, max: 12 }
+const RATE = { windowMs: 60_000, max: 12, maxTracked: 5000 }
 
 let client = null
-const getClient = (apiKey) => (client ||= new Anthropic({ apiKey }))
+let clientKey = null
+function getClient(apiKey) {
+  if (!client || clientKey !== apiKey) {
+    client = new Anthropic({ apiKey })
+    clientKey = apiKey
+  }
+  return client
+}
 
 // ─── Origin + rate limiting ────────────────────────────────────────────────────
 
@@ -43,6 +50,17 @@ function originAllowed(req) {
 }
 
 const hits = new Map()
+
+/** Forget idle callers; if there are still too many, drop the longest-idle ones first. */
+function trimHits(now) {
+  if (hits.size <= RATE.maxTracked) return
+  for (const [ip, times] of hits) if (now - times[times.length - 1] >= RATE.windowMs) hits.delete(ip)
+  for (const ip of hits.keys()) {
+    if (hits.size <= RATE.maxTracked) break
+    hits.delete(ip)
+  }
+}
+
 function rateLimited(req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim()
   const now = Date.now()
@@ -52,8 +70,9 @@ function rateLimited(req) {
     return Math.ceil((RATE.windowMs - (now - recent[0])) / 1000)
   }
   recent.push(now)
+  hits.delete(ip) // re-insert, so the map stays ordered by most recent call
   hits.set(ip, recent)
-  if (hits.size > 5000) hits.clear()
+  trimHits(now)
   return 0
 }
 
@@ -90,6 +109,7 @@ function cleanContext(raw) {
     timeIst: str(c.timeIst, 30),
     timeline: c.timeline === 'replay' ? 'replay' : 'live',
     myHousehold: HH_ID.test(c.myHousehold) ? c.myHousehold : null,
+    myMonthlyBillTargetRupees: num(c.monthlyTarget),
     selectedHousehold: HH_ID.test(c.selectedHousehold) ? c.selectedHousehold : null,
     filters: { zone: str(c.filters?.zone, 10), type: str(c.filters?.type, 20), city: str(c.filters?.city, 20) },
     stressPct: num(c.stress),
@@ -153,13 +173,20 @@ function sse(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
 }
 
-async function streamChat(anthropic, req, res, messages, ctx, prefs) {
+async function streamChat(anthropic, res, messages, ctx, prefs) {
   res.statusCode = 200
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Accel-Buffering', 'no')
   let aborted = false
-  req.on('close', () => { aborted = true })
+  let current = null
+  // The response closes early only when the caller has gone away. (The request's own `close`
+  // also fires once its body has been read, which would cut every answer short.)
+  res.on('close', () => {
+    if (res.writableEnded) return
+    aborted = true
+    current?.abort() // stop paying for an answer nobody will read
+  })
 
   const convo = messages.map((m) => ({ role: m.role, content: m.content }))
   try {
@@ -175,14 +202,19 @@ async function streamChat(anthropic, req, res, messages, ctx, prefs) {
         tool_choice: { type: 'auto' },
         messages: convo,
       })
+      current = stream
       for await (const event of stream) {
-        if (aborted) { stream.abort(); break }
         if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') sse(res, 'text', { delta: event.delta.text })
       }
       if (aborted) break
       const message = await stream.finalMessage()
       if (message.stop_reason === 'refusal') {
         sse(res, 'text', { delta: '\n\nI can’t help with that request.' })
+        break
+      }
+      if (message.stop_reason === 'max_tokens') {
+        // A tool call cut off here may have incomplete input, so none are run.
+        sse(res, 'text', { delta: '\n\n_This answer hit the length limit. Ask a narrower question for the rest._' })
         break
       }
       const calls = message.content.filter((b) => b.type === 'tool_use')
@@ -200,6 +232,7 @@ async function streamChat(anthropic, req, res, messages, ctx, prefs) {
     }
     sse(res, 'done', {})
   } catch (err) {
+    if (aborted) return
     const status = err instanceof Anthropic.APIError ? err.status : null
     sse(res, 'error', { error: status === 429 ? 'The assistant is busy — try again shortly' : 'The assistant could not answer right now' })
   }
@@ -255,9 +288,9 @@ module.exports = async function handler(req, res) {
   if (invalid) return res.status(400).json({ error: invalid })
 
   const anthropic = getClient(apiKey)
-  if (purpose === 'chat') return streamChat(anthropic, req, res, body.messages, cleanContext(body.context), cleanPrefs(body.prefs))
+  if (purpose === 'chat') return streamChat(anthropic, res, body.messages, cleanContext(body.context), cleanPrefs(body.prefs))
   return report(anthropic, res, body.messages)
 }
 
 // Exposed for unit tests.
-module.exports._internal = { cleanContext, validateMessages, validToolInput, originAllowed, chatSystem, TOOLS }
+module.exports._internal = { cleanContext, validateMessages, validToolInput, originAllowed, chatSystem, streamChat, TOOLS }

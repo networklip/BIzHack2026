@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Line } from 'react-chartjs-2'
-import { Table2, Gauge, X, Sun, House } from 'lucide-react'
+import { Table2, Gauge, X, Sun, House, Download } from 'lucide-react'
 import { useGridStore } from '../store'
 import { useViewTime, useScenarios } from '../sim/useSim'
 import { HOUSEHOLDS as HH } from '../data/households'
@@ -14,8 +14,9 @@ import { efficiencyBand, typeTone } from '../sim/status'
 import { weeklyStats } from '../sim/community'
 import { clustering } from '../ai/models'
 import { splitT } from '../sim/clock'
+import { toCsv, downloadBlob } from '../utils/csv'
 import { chartOptions, HOUR_LABELS, SERIES } from '../charts/theme'
-import { PageHeader, Panel, PanelHeader, ChipGroup, Button, Badge, DataTable, EmptyState, Stat, cx } from '../components/ui'
+import { PageHeader, Panel, PanelHeader, ChipGroup, Button, Badge, DataTable, EmptyState, Stat, toast, cx } from '../components/ui'
 
 const MAX_COMPARE = 3
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
@@ -40,7 +41,7 @@ function GaugeCard({ row, selected, onToggle, onOpen }) {
         </svg>
       </div>
       <div className="grid grid-cols-2 gap-2 text-sm">
-        <div><div className="gp-label">kWh/day</div><div className="gp-num text-cyan">{row.daily.toFixed(0)}</div></div>
+        <div><div className="gp-label">kWh/day</div><div className="gp-num text-ink">{row.daily.toFixed(0)}</div></div>
         <div><div className="gp-label">Week</div><div className={cx('gp-num text-tone', row.change <= 0 ? 'tone-good' : 'tone-warn')}>{row.change > 0 ? '+' : ''}{(row.change * 100).toFixed(1)}%</div></div>
       </div>
       <div className="flex gap-2 mt-auto">
@@ -84,13 +85,20 @@ export default function PageHouseholds() {
   const top = rows.reduce((b, r) => (!b || r.effScore > b.effScore ? r : b), null)
   const biggest = rows.reduce((b, r) => (!b || r.daily > b.daily ? r : b), null)
 
+  function exportCsv() {
+    const header = ['Meter', 'Name', 'Type', 'Zone', 'City', 'Tariff', 'Solar', 'Typical kWh/day', 'Typical bill/month (INR)', 'Efficiency score', 'Week change %', 'Cluster']
+    const lines = rows.map((r) => [r.id, r.name, r.type, r.zone, r.city, r.tariff, r.solar ? 'yes' : 'no', Number(r.daily.toFixed(1)), r.bill, r.effScore, Number((r.change * 100).toFixed(1)), r.cluster])
+    downloadBlob(toCsv(header, lines), 'text/csv', `GridPulse_Households_simulated_${new Date().toISOString().slice(0, 10)}.csv`)
+    toast.success(`Exported ${rows.length} household${rows.length === 1 ? '' : 's'}`)
+  }
+
   return (
     <div>
-      <PageHeader eyebrow="Insights" title="Households" description={`Every meter in one list. Select up to ${MAX_COMPARE} to compare their typical day. Figures match each household’s own page.`}
-        actions={<div role="group" aria-label="View" className="flex gap-2">
+      <PageHeader title="Households" description={`Every meter in one list. Select up to ${MAX_COMPARE} to compare their typical day. Figures match each household’s own page.`}
+        actions={<><Button variant="ghost" icon={Download} disabled={!rows.length} onClick={exportCsv}>Export CSV</Button><div role="group" aria-label="View" className="flex gap-2">
           <Button variant={view === 'table' ? 'primary' : 'ghost'} icon={Table2} aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</Button>
           <Button variant={view === 'gauges' ? 'primary' : 'ghost'} icon={Gauge} aria-pressed={view === 'gauges'} onClick={() => setView('gauges')}>Gauges</Button>
-        </div>} />
+        </div></>} />
       <div className="flex flex-wrap gap-3 mb-4">
         <ChipGroup label="Zone" value={filters.zone} onChange={(v) => setFilter('zone', v)} options={['all', 'North', 'South', 'East', 'West'].map((z) => ({ value: z, label: z === 'all' ? 'All zones' : z }))} />
         <ChipGroup label="Type" value={filters.type} onChange={(v) => setFilter('type', v)} options={['all', 'Residential', 'Commercial', 'Industrial'].map((t) => ({ value: t, label: t === 'all' ? 'All types' : t, tone: t === 'all' ? 'cyan' : typeTone(t) }))} />
@@ -104,14 +112,14 @@ export default function PageHouseholds() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
             <Stat label="Households" value={`${rows.length} of ${HH.length}`} unit={`${rows.filter((r) => r.solar).length} with rooftop solar`} />
             <Stat label="Average use" value={`${avg.toFixed(0)} kWh`} unit="per day, typical" />
-            <Stat label="Biggest consumer" value={biggest.id} unit={`${biggest.name} · ${biggest.daily.toFixed(0)} kWh/day`} tone="warn" />
+            <Stat label="Biggest consumer" value={biggest.id} unit={`${biggest.name} · ${biggest.daily.toFixed(0)} kWh/day`} />
             <Stat label="Most efficient" value={top.id} unit={`${top.name} · score ${top.effScore}`} tone="good" />
           </div>
 
           {compare.length > 0 && (
             <Panel className="mb-4">
               <PanelHeader title="Compare typical days" action={<Button size="sm" variant="ghost" icon={X} onClick={() => setCompare([])}>Clear</Button>} />
-              <div style={{ height: 220 }}>
+              <div className="gp-chart" style={{ height: 220 }}>
                 <Line
                   data={{ labels: HOUR_LABELS, datasets: compare.map((id, k) => { const i = HH.findIndex((h) => h.id === id); return { label: `${id} ${HH[i].name}`, data: typicalProfile(i), borderColor: SERIES[k], borderWidth: 2, pointRadius: 0, tension: 0.35 } }) }}
                   options={chartOptions({ legend: true, y: { title: 'kWh per hour' }, plugins: { band: { from: 17, to: 21 } } })}
@@ -159,7 +167,7 @@ export default function PageHouseholds() {
                   { key: 'city', label: 'City' },
                   { key: 'daily', label: 'kWh/day', align: 'right', render: (r) => <span className="gp-num">{r.daily.toFixed(0)}</span> },
                   { key: 'today', label: isLive ? 'Today' : 'By then', align: 'right', render: (r) => <span className="gp-num text-muted">{r.today.toFixed(0)}</span> },
-                  { key: 'bill', label: 'Bill / mo', align: 'right', render: (r) => <span className="gp-num text-teal">{rupees(r.bill)}</span> },
+                  { key: 'bill', label: 'Bill / mo', align: 'right', render: (r) => <span className="gp-num text-ink">{rupees(r.bill)}</span> },
                   { key: 'effScore', label: 'Efficiency', align: 'right', render: (r) => <span className={cx('gp-num text-tone', `tone-${efficiencyBand(r.effScore).tone}`)}>{r.effScore}</span> },
                   { key: 'change', label: 'Week', align: 'right', render: (r) => <span className={cx('gp-num text-tone', r.change <= 0 ? 'tone-good' : 'tone-warn')}>{r.change > 0 ? '+' : ''}{(r.change * 100).toFixed(1)}%</span> },
                   { key: 'cluster', label: 'Cluster', render: (r) => <span className="text-sm text-violet">{r.cluster}</span> },

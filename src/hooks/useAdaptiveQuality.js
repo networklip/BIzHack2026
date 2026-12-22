@@ -24,10 +24,7 @@ export function useAdaptiveQuality() {
         tier: 'low',
         reducedMotion,
         dpr: [1, 1.15],
-        starCount: 320,
-        ambientParticles: 22,
         bloomIntensity: 0.55,
-        chromaticOffset: [0.00035, 0.00025],
       }
     }
 
@@ -36,10 +33,7 @@ export function useAdaptiveQuality() {
         tier: 'balanced',
         reducedMotion,
         dpr: [1, 1.45],
-        starCount: 520,
-        ambientParticles: 34,
         bloomIntensity: 0.85,
-        chromaticOffset: [0.00055, 0.00045],
       }
     }
 
@@ -47,10 +41,7 @@ export function useAdaptiveQuality() {
       tier: 'high',
       reducedMotion,
       dpr: [1, 1.8],
-      starCount: 780,
-      ambientParticles: 50,
       bloomIntensity: 1.1,
-      chromaticOffset: [0.0007, 0.00055],
     }
   }, [isMobile, reducedMotion, width])
 }

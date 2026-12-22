@@ -22,10 +22,10 @@ import { Sparkline } from '../components/viz'
 const CityCanvas3D = lazy(() => import('../CityCanvas3D'))
 const ZONES = ['all', 'North', 'South', 'East', 'West']
 const TYPES = ['all', 'Residential', 'Commercial', 'Industrial']
-export const CITIES = [...new Set(HH.map((h) => h.city))].sort()
+const CITIES = [...new Set(HH.map((h) => h.city))].sort()
 const EMPTY = []
 
-export function useFilteredMeters(T, isLive, scenarios) {
+function useFilteredMeters(T, isLive, scenarios) {
   const filters = useGridStore((s) => s.filters)
   const readings = useGridStore((s) => s.liveReadings)
   return useMemo(() => HH.map((hh, idx) => {
@@ -44,16 +44,14 @@ function MeterPanel({ m, onClose }) {
     <Panel tone={typeTone(m.type)} aria-live="polite">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="gp-label">Selected meter</div>
-          <div className="gp-num text-tone mt-1">{m.id}</div>
-          <div className="text-base text-ink">{m.name}</div>
-          <div className="gp-caption">{m.type} · {m.zone} zone · {m.city}</div>
+          <h2 className="gp-h2">{m.name}</h2>
+          <div className="gp-caption">{m.id} · {m.type} · {m.zone} zone · {m.city}</div>
         </div>
         <IconButton icon={X} label="Clear selection" onClick={onClose} />
       </div>
       {m.flagged && <Badge tone="critical" dot live className="mt-2">Anomaly flagged</Badge>}
       <div className="grid grid-cols-2 gap-3 mt-3">
-        <div><div className="gp-label">Draw now</div><div className="gp-num text-md text-cyan">{m.kw.toFixed(1)} kW</div></div>
+        <div><div className="gp-label">Draw now</div><div className="gp-num text-md text-ink">{m.kw.toFixed(1)} kW</div></div>
         <div><div className="gp-label">Typical day</div><div className="gp-num text-md text-ink">{dailyKwh(m.idx).toFixed(0)} kWh</div></div>
         <div><div className="gp-label">Efficiency</div><div className={cx('gp-num text-md', `tone-${eff.tone}`, 'text-tone')}>{m.effScore}</div></div>
         <div><div className="gp-label">Expected now</div><div className="gp-num text-md text-ink">{m.expected ? `${m.expected.toFixed(1)} kW` : '—'}</div></div>
@@ -76,6 +74,7 @@ export default function PageCity() {
   const setFilter = useGridStore((s) => s.setFilter)
   const resetFilters = useGridStore((s) => s.resetFilters)
   const { width } = useViewport()
+  const sceneH = width < 720 ? 320 : 'max(460px, calc(100vh - 270px))' // fill the screen beside the side column
   const visual = normalizeVisualSettings(settings)
   const [view, setView] = useState(() => (hasWebGL() ? '3d' : 'list'))
   const [selectedId, setSelectedId] = useState(null)
@@ -91,7 +90,6 @@ export default function PageCity() {
   return (
     <div>
       <PageHeader
-        eyebrow="Grid"
         title="City"
         description={`${meters.length} of ${HH.length} meters · building height is each meter’s draw ${isLive ? 'right now' : `at ${label}`}.`}
         actions={
@@ -115,7 +113,7 @@ export default function PageCity() {
           ) : view === '3d' ? (
             <>
               <ErrorBoundary label="3D city" fallback={<ThreeDFallback label="3D city" onUseList={() => setView('list')} />}>
-                <Suspense fallback={<Skeleton height={width < 720 ? 320 : 460} label="Loading the 3D city" />}>
+                <Suspense fallback={<Skeleton height={sceneH} label="Loading the 3D city" />}>
                   <CityCanvas3D
                     buildings={meters.map((m) => ({ id: m.id, idx: m.idx, name: m.name, type: m.type, kw: m.kw, flagged: m.flagged }))}
                     selectedId={selectedId}
@@ -123,7 +121,7 @@ export default function PageCity() {
                     autoRotate={!visual.reducedMotion && !quality.reducedMotion && settings?.autoRotateCity !== false}
                     bloomIntensity={visual.bloomIntensity * (quality.bloomIntensity / 1.1)}
                     dpr={quality.dpr}
-                    height={width < 720 ? 320 : 460}
+                    height={sceneH}
                     label={`3D city: ${meters.length} meters; building height is draw. Use the list view for the same data as a table.`}
                   />
                 </Suspense>
@@ -162,7 +160,7 @@ export default function PageCity() {
           {selected ? <MeterPanel m={selected} onClose={() => setSelectedId(null)} /> : (
             <div className="grid grid-cols-2 xl:grid-cols-1 gap-3">
               <Stat label={isLive ? 'Consumed today' : 'Consumed by then'} value={`${consumedToday(null, T, scenarios).toFixed(0)} kWh`} unit="whole fleet" live={isLive} />
-              <Stat label="Draw (filtered)" value={`${totalKw.toFixed(0)} kW`} unit={`grid stress ${Math.round(Math.min(100, stress))}%`} tone="warn" live={isLive} />
+              <Stat label="Draw (filtered)" value={`${totalKw.toFixed(0)} kW`} unit={`grid stress ${Math.round(Math.min(100, stress))}%`} live={isLive} />
             </div>
           )}
           {hot && (
@@ -181,7 +179,7 @@ export default function PageCity() {
               {zones.map(([z, v]) => (
                 <li key={z}>
                   <button type="button" aria-pressed={filters.zone === z} onClick={() => setFilter('zone', filters.zone === z ? 'all' : z)} className="w-full text-left min-h-[40px]">
-                    <div className="flex justify-between text-sm mb-1"><span className={filters.zone === z ? 'text-cyan' : 'text-muted'}>{z}</span><span className="gp-num text-cyan">{v.toFixed(0)} kW</span></div>
+                    <div className="flex justify-between text-sm mb-1"><span className={filters.zone === z ? 'text-cyan' : 'text-muted'}>{z}</span><span className="gp-num text-ink">{v.toFixed(0)} kW</span></div>
                     <ProgressBar value={v} max={zoneMax} label={`${z} zone draw`} />
                   </button>
                 </li>

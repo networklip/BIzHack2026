@@ -2,7 +2,7 @@
  * The single onboarding path: a 60-second guided tour across the eight pages, with a caption
  * bar that sits above the phone bottom bar. D toggles, ← → step, P pauses, Esc exits.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play, X } from 'lucide-react'
 import { useGridStore } from '../store'
 import { IconButton, ProgressBar } from '../components/ui'
@@ -15,7 +15,7 @@ export const TOUR_STEPS = [
   { page: 'map', title: 'The fleet on the map', tip: 'Seven Indian cities, sized by live load. Pick one to filter the City view to its meters.' },
   { page: 'analytics', title: 'Real models, real metrics', tip: 'Holt-Winters forecast with a “now” line, anomaly detection on observed data, k-means clusters, and a backtested scorecard.' },
   { page: 'households', title: 'Every household', tip: 'One list, two views: a sortable table or efficiency gauges. Select up to three to compare their curves.' },
-  { page: 'household', title: 'One household in depth', tip: 'Usage, the bill simulator and smart scheduler, model insights, and a shareable report.' },
+  { page: 'household', title: 'One household in depth', tip: 'Usage, the bill simulator and scheduler, a monthly target with a savings plan, model insights, and a shareable report.' },
   { page: 'community', title: 'Community', tip: 'A weekly leaderboard and challenges computed from the simulated history — join one and track real progress.' },
 ]
 
@@ -29,7 +29,7 @@ export function GuidedTour({ phone }) {
   const [elapsed, setElapsed] = useState(0)
   const startRef = useRef(0)
   const n = TOUR_STEPS.length
-  const go = (d) => setStep((step + d + n) % n)
+  const go = useCallback((d) => setStep((useGridStore.getState().demoPage + d + n) % n), [setStep, n])
 
   useEffect(() => {
     if (!demoMode) return
@@ -52,9 +52,10 @@ export function GuidedTour({ phone }) {
     return () => clearInterval(t)
   }, [demoMode, paused, step]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { if (demoMode) setPaused(false) }, [demoMode])
+
   useEffect(() => {
     if (!demoMode) return undefined
-    setPaused(false)
     function onKey(e) {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return
       if (e.key === 'Escape') toggle()
@@ -66,7 +67,7 @@ export function GuidedTour({ phone }) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }) // re-binds each render so `go` sees the current step
+  }, [demoMode, go, toggle])
 
   if (!demoMode) return null
   const s = TOUR_STEPS[step]
@@ -74,7 +75,7 @@ export function GuidedTour({ phone }) {
     <section aria-label="Guided tour" aria-live="polite" className={`fixed z-50 left-2 right-2 sm:left-auto sm:right-4 sm:w-[440px] gp-panel bg-raised p-4 border-line-strong ${phone ? 'bottom-[64px]' : 'bottom-4'}`}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="gp-label text-teal">Tour · {step + 1} of {n}</div>
+          <div className="gp-label">Tour · {step + 1} of {n}</div>
           <h2 className="text-md font-semibold text-ink mt-1">{s.title}</h2>
         </div>
         <IconButton icon={X} label="End tour" onClick={toggle} />

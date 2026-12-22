@@ -23,7 +23,7 @@ export const NAV_GROUPS = [
   ] },
 ]
 
-export const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ ...i, group: g.id })))
+export const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items)
 
 export const PAGE_META = {
   home: { title: 'Home', clock: true },
@@ -38,4 +38,3 @@ export const PAGE_META = {
   styleguide: { title: 'Styleguide', clock: false },
 }
 
-export const groupOf = (page) => NAV_ITEMS.find((i) => i.page === page)?.group || null

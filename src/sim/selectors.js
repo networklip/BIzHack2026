@@ -6,7 +6,7 @@
  * `T` is simulation time (see clock.js); `scenarios` is the store's scenario log.
  */
 import { TARIFF_RATES, EMISSION_FACTOR, INDIA_PEAK_HOURS } from '../constants'
-import { FLEET, N, SHAPES, typicalDailyKwh, typicalHourly, dayRow, rateAt, energyBetween, FEEDER_CAPACITY_KW } from './fleet'
+import { FLEET, SHAPES, typicalDailyKwh, typicalHourly, dayRow, rateAt, energyBetween, FEEDER_CAPACITY_KW } from './fleet'
 import { splitT, dayOf, monthStartDay, daysInMonth } from './clock'
 
 export const TOD_SURCHARGE = 0.2
@@ -138,5 +138,3 @@ export function billProjected(i, T, scenarios) {
   const remaining = Math.max(0, daysInMonth(day) - elapsedDays)
   return billSoFar(i, T, scenarios) + bill(i, { days: remaining })
 }
-
-export const fleetSize = N

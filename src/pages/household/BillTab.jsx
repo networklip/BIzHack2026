@@ -2,7 +2,7 @@
  * Bill tab: what-if simulator and smart appliance scheduler together, plus the tariff
  * comparison and six months of bills computed from the simulated history.
  */
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
 import { Sparkles, WashingMachine, PlugZap, Flame, Snowflake, Server, Factory, Cog, Sun, Lightbulb } from 'lucide-react'
 import { HOUSEHOLDS as HH } from '../../data/households'
@@ -12,7 +12,7 @@ import { simulateBill } from '../../sim/whatif'
 import { DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from '../../sim/scheduler'
 import { stressBand } from '../../sim/status'
 import { monthlyHistory } from '../../ai/report'
-import { chartOptions, TOKENS, alpha } from '../../charts/theme'
+import { chartOptions, SERIES } from '../../charts/theme'
 import { Panel, PanelHeader, Button, Chip, ChipGroup, Field, Select, Switch, DataTable, Badge, cx } from '../../components/ui'
 
 const rupees = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`
@@ -51,7 +51,7 @@ function WhatIf({ idx }) {
       </Field>
       <div aria-live="polite" className="grid grid-cols-3 gap-2 mt-3">
         {[['Current', rupees(r.baselineBill), 'muted'], ['Scenario', rupees(r.scenarioBill), 'teal'], [r.savings >= 0 ? 'You save' : 'Extra cost', rupees(Math.abs(r.savings)), savingTone]].map(([l, v, tone]) => (
-          <div key={l} className={cx('rounded-md bg-void/40 p-3 text-center', `tone-${tone}`)}>
+          <div key={l} className={cx('rounded-md bg-void p-3 text-center', `tone-${tone}`)}>
             <div className="gp-label">{l}</div>
             <div className="gp-num text-md text-tone mt-1">{v}</div>
           </div>
@@ -88,14 +88,14 @@ function Scheduler({ idx }) {
         {plan.options.map((o) => {
           const h = o.start
           const tone = inBest(h) ? 'teal' : stressBand(STRESS[h]).tone
-          return <div key={h} title={`${String(h).padStart(2, '0')}:00 · grid ${Math.round(STRESS[h])}% · ₹${o.rupees.toFixed(0)}/run`} className={cx('h-9 rounded-sm', `tone-${tone}`, inBest(h) ? 'bg-teal shadow-[0_0_10px_rgb(var(--gp-teal-rgb)/0.5)]' : 'bg-tone-soft', inHabit(h) && 'outline outline-1 outline-dashed outline-critical -outline-offset-1')} />
+          return <div key={h} title={`${String(h).padStart(2, '0')}:00 · grid ${Math.round(STRESS[h])}% · ₹${o.rupees.toFixed(0)}/run`} className={cx('h-9 rounded-sm', `tone-${tone}`, inBest(h) ? 'bg-teal' : 'bg-tone-soft', inHabit(h) && 'outline outline-1 outline-dashed outline-critical -outline-offset-1')} />
         })}
       </div>
       <div className="flex justify-between gp-caption mt-1"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
       <p className="gp-caption mt-1">Colour = typical grid stress for that hour · solid teal = recommended window · dashed red = usual time</p>
       <div aria-live="polite" className="mt-3 rounded-md border border-teal/30 bg-teal/5 p-3">
         <div className="text-sm text-ink">
-          Run the {load.name.toLowerCase()} at <b className="gp-num text-teal">{formatHourWindow(plan.best.start, load.hours)}</b>
+          Run the {load.name.toLowerCase()} at <b className="gp-num text-ink">{formatHourWindow(plan.best.start, load.hours)}</b>
           {moved ? <> instead of <span className="text-critical">{formatHourWindow(load.habitualStart, load.hours)}</span></> : ' — your usual time is already the best one'}
         </div>
         <div className="grid grid-cols-3 gap-2 mt-2">
@@ -109,7 +109,7 @@ function Scheduler({ idx }) {
   )
 }
 
-export function BillTab({ idx, T }) {
+export const BillTab = memo(function BillTab({ idx, T }) {
   const hh = HH[idx]
   const months = useMemo(() => monthlyHistory(idx, T), [idx, Math.floor(T / 24)]) // eslint-disable-line react-hooks/exhaustive-deps
   const tariffs = eligibleTariffs(hh).map((t) => ({ id: t, tariff: t, rate: TARIFF_RATES[t], bill: simulateBill(idx, { tariff: t }).scenarioBill, current: t === hh.tariff }))
@@ -122,15 +122,15 @@ export function BillTab({ idx, T }) {
         <DataTable caption="Tariff options" rows={tariffs} columns={[
           { key: 'tariff', label: 'Plan', primary: true, render: (r) => <span className="flex items-center gap-2 text-ink">{r.tariff}{r.current && <Badge tone="cyan">Current</Badge>}{r.tariff === cheapestTariff(hh) && <Badge tone="good">Cheapest</Badge>}</span> },
           { key: 'rate', label: 'Rate', align: 'right', render: (r) => <span className="gp-num">₹{r.rate}/kWh</span> },
-          { key: 'bill', label: 'Bill / month', align: 'right', render: (r) => <span className="gp-num text-teal">{rupees(r.bill)}</span> },
+          { key: 'bill', label: 'Bill / month', align: 'right', render: (r) => <span className="gp-num text-ink">{rupees(r.bill)}</span> },
         ]} />
       </Panel>
       <Panel>
         <PanelHeader title="Bills, last six months" description="Computed hour by hour from the simulated meter history at ToD rates." />
-        <div style={{ height: 200 }}>
+        <div className="gp-chart" style={{ height: 200 }}>
           <Bar
-            data={{ labels: months.map((m) => m.label), datasets: [{ label: 'Bill', data: months.map((m) => m.bill), backgroundColor: alpha(TOKENS.teal, 0.3), borderColor: TOKENS.teal, borderWidth: 1.5, borderRadius: 3 }] }}
-            options={chartOptions({ y: { format: (v) => `₹${(v / 1000).toFixed(0)}k` }, tooltip: { callbacks: { label: (c) => `₹${c.raw.toLocaleString('en-IN')} · ${months[c.dataIndex].kwh.toFixed(0)} kWh` } } })}
+            data={{ labels: months.map((m) => m.label), datasets: [{ label: 'Bill', data: months.map((m) => m.bill), backgroundColor: SERIES[0], borderRadius: 4, maxBarThickness: 40 }] }}
+            options={chartOptions({ y: { format: (v) => `₹${Number(v).toLocaleString('en-IN')}` }, tooltip: { callbacks: { label: (c) => `₹${c.raw.toLocaleString('en-IN')} · ${months[c.dataIndex].kwh.toFixed(0)} kWh` } } })}
             aria-label={`Monthly bills: ${months.map((m) => `${m.label} ₹${m.bill}`).join(', ')}`}
             role="img"
           />
@@ -138,4 +138,4 @@ export function BillTab({ idx, T }) {
       </Panel>
     </div>
   )
-}
+})

@@ -3,13 +3,13 @@
  * Every figure on the Analytics scorecard comes from a function in this file
  * (covered by models.test.js). Results are memoised per hour or per day.
  */
-import { FLEET, N, dayRow, faultAt, energyBetween } from '../sim/fleet'
+import { FLEET, N, dayRow, faultAt } from '../sim/fleet'
 import { actualsUpTo, rateFor, isPeakHour, TOD_SURCHARGE } from '../sim/selectors'
-import { splitT, dayOf, dayOfWeek } from '../sim/clock'
+import { splitT, dayOfWeek } from '../sim/clock'
 import { SCENARIO_TYPES } from '../sim/scenarios'
 import { mulberry32 } from '../sim/random'
 import { backtest, fitHoltWinters, seasonalNaive, mean, mape } from './forecast'
-import { createStreamDetector, scoreHourly, eventScores } from './anomaly'
+import { createStreamDetector, scoreHourly, eventScores, median } from './anomaly'
 import { kmeans, silhouette, nameCentroid, purity } from './cluster'
 
 const memo = new Map()
@@ -76,19 +76,29 @@ export function forecastToday(T, scenarios) {
   }
 }
 
-/** Expected kWh for each hour of `day` for one household (seasonal-naive over the last week). */
-export function householdExpected(i, day) {
-  return remember(`hexp:${i}:${day}`, () => seasonalNaive(historySeries(i, day, 7), { seasons: 7 }))
-}
-
 /** Day-type classifier for a series whose index 0 is `firstDay`: weekend vs weekday. */
 const weekendOf = (firstDay) => (d) => (dayOfWeek(firstDay + d) >= 5 ? 1 : 0)
 
-const scenarioKey = (s) => (s || []).map((x) => x.id).join(',')
+/**
+ * Expected kWh for each hour of `day` for one household: the median of that hour over the
+ * last two weeks' days of the same type (weekday or weekend), so an office isn't "low" every
+ * Sunday and one past fault doesn't bend the expectation.
+ */
+export function householdExpected(i, day) {
+  return remember(`hexp:${i}:${day}`, () => {
+    const type = weekendOf(0)
+    const series = historySeries(i, day)
+    const days = Array.from({ length: HISTORY_DAYS }, (_, k) => k).filter((k) => type(day - HISTORY_DAYS + k) === type(day))
+    return Array.from({ length: 24 }, (_, h) => median(days.map((k) => series[k * 24 + h])))
+  })
+}
+
+// Ending a scenario early changes what happened, so the window's end is part of the key.
+const scenarioKey = (s) => (s || []).map((x) => `${x.id}@${x.endT.toFixed(4)}`).join(',')
 
 // ─── 2. Anomaly detection ──────────────────────────────────────────────────────
 
-/** Today's completed hours for household i (or fleet), scored against the last week. Observed only. */
+/** Today's completed hours for household i (or fleet), scored against recent days of the same kind. Observed only. */
 export function hourlyAnomaliesToday(i, T, scenarios) {
   const { day, hour } = splitT(T)
   return remember(`hanom:${i}:${day}:${hour}:${scenarioKey(scenarios)}`, () => {
@@ -97,6 +107,17 @@ export function hourlyAnomaliesToday(i, T, scenarios) {
     return scoreHourly(series, { lookbackDays: HISTORY_DAYS, dayType: weekendOf(day - HISTORY_DAYS) })
       .filter((r) => r.index >= HISTORY_DAYS * 24)
       .map((r) => ({ ...r, hour: r.index - HISTORY_DAYS * 24 }))
+  })
+}
+
+/** Hours flagged on whole days [day − days, day) for household i, newest first. */
+export function hourlyAnomaliesRecent(i, day, days = HISTORY_DAYS) {
+  return remember(`hrec:${i}:${day}:${days}`, () => {
+    const firstDay = day - days - HISTORY_DAYS
+    return scoreHourly(historySeries(i, day, days + HISTORY_DAYS), { lookbackDays: HISTORY_DAYS, dayType: weekendOf(firstDay) })
+      .filter((r) => r.anomaly)
+      .map((r) => ({ ...r, day: firstDay + Math.floor(r.index / 24), hour: r.index % 24 }))
+      .reverse()
   })
 }
 
@@ -142,7 +163,7 @@ export function streamDetectorScores(seed = 2026) {
         const ev = events.find((e) => t >= e.start && t < e.start + e.len)
         const glitch = rnd() < 0.004 ? (rnd() < 0.5 ? 1.25 : 0.75) : 1
         const value = level * (1 + 0.03 * normal()) * (ev ? ev.m : 1) * glitch
-        flags.push(det.push(value, 1).flagged)
+        flags.push(det.push(value, 1, t < 600 ? 0 : 1).flagged)
         labels.push(Boolean(ev))
       }
       flags.push(false); labels.push(false)
@@ -249,4 +270,3 @@ export function scorecard(day) {
   ]
 }
 
-export { energyBetween, dayOf }

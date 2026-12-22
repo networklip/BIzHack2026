@@ -29,8 +29,8 @@ function useHref() {
 export function Wordmark({ compact }) {
   return (
     <NavLink to="/" className="flex items-center gap-2 h-11 px-3 text-cyan" aria-label="GridPulse home">
-      <Zap size={20} aria-hidden="true" className="drop-shadow-[0_0_6px_rgb(var(--gp-cyan-rgb))]" />
-      {!compact && <span className="font-display font-black tracking-[0.2em] text-sm text-ink">GRIDPULSE</span>}
+      <Zap size={20} aria-hidden="true" />
+      {!compact && <span className="font-display font-bold tracking-[0.12em] text-sm text-ink">GRIDPULSE</span>}
     </NavLink>
   )
 }
@@ -39,13 +39,13 @@ export function Rail({ compact }) {
   const isActive = useIsActive()
   const href = useHref()
   return (
-    <nav aria-label="Main" className={cx('fixed left-0 top-0 bottom-0 z-40 flex flex-col border-r border-line bg-void/90 backdrop-blur', compact ? 'w-16 items-center' : 'w-[var(--gp-rail-w)]')}>
+    <nav aria-label="Main" className={cx('fixed left-0 top-0 bottom-0 z-40 flex flex-col border-r border-line bg-void', compact ? 'w-16 items-center' : 'w-[var(--gp-rail-w)]')}>
       <Wordmark compact={compact} />
       <div className="flex-1 overflow-y-auto py-2 w-full">
         {NAV_GROUPS.map((g) => (
           <div key={g.id} className="mb-3">
             {!compact && g.items.length > 1 && <div className="gp-label px-4 py-1.5 text-dim">{g.label}</div>}
-            <ul className={cx('grid gap-0.5', compact ? 'px-2' : 'px-2')}>
+            <ul className="grid gap-0.5 px-2">
               {g.items.map((item) => {
                 const active = isActive(item.page)
                 const Icon = item.icon
@@ -59,12 +59,12 @@ export function Rail({ compact }) {
                       className={cx(
                         'flex items-center gap-3 rounded-md min-h-[40px] transition-colors',
                         compact ? 'justify-center w-11 mx-auto' : 'px-3',
-                        active ? 'bg-cyan/15 text-cyan shadow-[inset_2px_0_0_rgb(var(--gp-cyan-rgb))]' : 'text-muted hover:text-ink hover:bg-cyan/5',
+                        active ? 'bg-cyan/15 text-cyan' : 'text-muted hover:text-ink hover:bg-cyan/5',
                       )}
                     >
                       <Icon size={18} aria-hidden="true" />
                       {!compact && <span className="text-sm font-medium flex-1">{item.label}</span>}
-                      {!compact && <kbd className="text-xs text-dim font-display" aria-hidden="true">{item.key}</kbd>}
+                      {!compact && <kbd className="text-xs text-dim" aria-hidden="true">{item.key}</kbd>}
                     </NavLink>
                   </li>
                 )
@@ -96,7 +96,7 @@ export function BottomNav() {
 
   return (
     <>
-      <nav aria-label="Main" className="fixed bottom-0 left-0 right-0 z-40 h-14 border-t border-line bg-void/95 backdrop-blur grid grid-cols-5" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <nav aria-label="Main" className="fixed bottom-0 left-0 right-0 z-40 h-14 border-t border-line bg-void grid grid-cols-5" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {tabs.map((g) => {
           const Icon = g.icon
           const single = g.items.length === 1

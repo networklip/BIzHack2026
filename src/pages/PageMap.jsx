@@ -56,7 +56,7 @@ export default function PageMap() {
 
   return (
     <div>
-      <PageHeader eyebrow="Grid" title="Map" description={`The fleet’s 15 meters across seven Indian cities, ${isLive ? 'live' : `at ${label}`}. Marker size = draw; colour = draw against the city’s usual for this hour. Outline is illustrative.`} />
+      <PageHeader title="Map" description={`The fleet’s 15 meters across seven Indian cities, ${isLive ? 'live' : `at ${label}`}. Marker size = draw; colour = draw against the city’s usual for this hour. Outline is illustrative.`} />
       <div className="grid xl:grid-cols-[minmax(0,1fr)_360px] gap-4">
         <Panel padded={false} className="overflow-hidden">
           <svg viewBox={`-10 -10 ${MAP_SIZE[0] + 20} ${MAP_SIZE[1] + 20}`} className="w-full h-auto max-h-[620px]" role="group" aria-label={`Map of India with ${cities.length} fleet cities. ${cities.map((c) => `${c.name}: ${c.draw.toFixed(0)} kW, ${c.status.label}`).join('; ')}`}>
@@ -119,7 +119,7 @@ export default function PageMap() {
             { key: 'draw', label: 'Draw', align: 'right', render: (c) => <span className="gp-num">{c.draw.toFixed(0)} kW</span> },
             { key: 'ratio', label: 'vs usual', align: 'right', render: (c) => <span className={cx('gp-num text-tone', `tone-${c.status.tone}`)}>{c.ratio >= 1 ? '+' : ''}{Math.round((c.ratio - 1) * 100)}%</span> },
             { key: 'today', label: 'Today', align: 'right', render: (c) => <span className="gp-num text-muted">{c.today.toFixed(0)} kWh</span> },
-            { key: 'bill', label: 'Bills / mo', align: 'right', render: (c) => <span className="gp-num text-teal">{rupees(c.bill)}</span> },
+            { key: 'bill', label: 'Bills / mo', align: 'right', render: (c) => <span className="gp-num text-ink">{rupees(c.bill)}</span> },
             { key: 'open', label: 'Open alerts', align: 'right', render: (c) => <span className={cx('gp-num text-tone', c.open ? 'tone-critical' : 'tone-good')}>{c.open}</span> },
           ]} />
       </Panel>

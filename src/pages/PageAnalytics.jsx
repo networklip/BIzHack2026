@@ -4,7 +4,7 @@
  * the backtested scorecard. Heatmap tab: a 2D day × hour grid of observed kWh by default,
  * with the 3D terrain as an option.
  */
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, memo, Suspense, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Line, Bar, Scatter } from 'react-chartjs-2'
 import { Box, Grid3x3, Brain } from 'lucide-react'
@@ -13,35 +13,35 @@ import { useViewTime, useScenarios } from '../sim/useSim'
 import { useAdaptiveQuality } from '../hooks/useAdaptiveQuality'
 import { HOUSEHOLDS as HH } from '../data/households'
 import { actualsUpTo } from '../sim/selectors'
-import { splitT, dayToDate, formatHourLabel } from '../sim/clock'
+import { splitT, dayToDate, formatHourLabel, minuteT } from '../sim/clock'
 import { forecastToday, hourlyAnomaliesToday, clustering, scorecard, historySeries, HISTORY_DAYS } from '../ai/models'
 import { pca2 } from '../ai/cluster'
 import { isOpen } from '../store/alertSlice'
 import { normalizeVisualSettings } from '../utils/normalize'
-import { chartOptions, HOUR_LABELS, TOKENS, SERIES, alpha } from '../charts/theme'
-import { heatCss, heatText } from '../charts/heat'
+import { chartOptions, HOUR_LABELS, TOKENS, SERIES, SERIES_SHAPES, alpha } from '../charts/theme'
+import { heatCss } from '../charts/heat'
 import { hasWebGL } from '../components/SceneFrame'
 import { ErrorBoundary, ThreeDFallback } from '../components/ErrorBoundary'
-import { PageHeader, Panel, PanelHeader, Tabs, TabPanel, Badge, Button, Select, Stat, ProgressBar, Skeleton, cx } from '../components/ui'
+import { PageHeader, Panel, PanelHeader, Tabs, TabPanel, Badge, Button, Select, Stat, ProgressBar, Skeleton } from '../components/ui'
 import { Sparkline } from '../components/viz'
 
 const HeatmapTerrain = lazy(() => import('../HeatmapTerrain'))
 
-function ForecastPanel({ T, scenarios, isLive }) {
+const ForecastPanel = memo(function ForecastPanel({ T, scenarios, isLive }) {
   const f = forecastToday(T, scenarios)
   const { hour, frac } = splitT(T)
   const actual = f.actual.map((v, h) => (h < hour ? v : h === hour ? v / Math.max(frac, 0.05) : null))
   return (
     <Panel className="xl:col-span-2">
-      <PanelHeader title="Demand forecast" description={`Fleet kWh per hour. Solid = observed up to ${isLive ? 'now' : 'the replay time'}; dashed = forecast made at midnight with its ±2σ band; teal = re-forecast for the hours still ahead. Model: ${f.model === 'holtWinters' ? 'Holt-Winters' : 'seasonal-naive'}, chosen by backtest (MAPE ${f.mape.toFixed(1)}%).`} />
-      <div style={{ height: 280 }}>
+      <PanelHeader title="Demand forecast" description={`Fleet kWh per hour. Solid = observed up to ${isLive ? 'now' : 'the replay time'}; dashed = forecast made at midnight with its ±2σ band; violet = re-forecast for the hours still ahead. Model: ${f.model === 'holtWinters' ? 'Holt-Winters' : 'seasonal-naive'}, chosen by backtest (MAPE ${f.mape.toFixed(1)}%).`} />
+      <div className="gp-chart" style={{ height: 280 }}>
         <Line
           data={{ labels: HOUR_LABELS, datasets: [
-            { label: 'Band upper', data: f.upper, borderColor: 'transparent', backgroundColor: alpha(TOKENS.teal, 0.08), fill: '+1', pointRadius: 0 },
+            { label: 'Band upper', data: f.upper, borderColor: 'transparent', backgroundColor: alpha(SERIES[2], 0.14), fill: '+1', pointRadius: 0 },
             { label: 'Band lower', data: f.lower, borderColor: 'transparent', fill: false, pointRadius: 0 },
-            { label: 'Observed', data: actual, borderColor: TOKENS.cyan, borderWidth: 2.5, pointRadius: 0, tension: 0.3 },
+            { label: 'Observed', data: actual, borderColor: SERIES[0], borderWidth: 2, pointRadius: 0, tension: 0.3 },
             { label: 'Day-ahead forecast', data: f.dayAhead, borderColor: TOKENS.textDim, borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
-            { label: 'Re-forecast', data: f.upcoming, borderColor: TOKENS.teal, borderWidth: 2, pointRadius: 0, tension: 0.3 },
+            { label: 'Re-forecast', data: f.upcoming, borderColor: SERIES[2], borderWidth: 2, pointRadius: 0, tension: 0.3 },
           ] }}
           options={chartOptions({ legend: { filter: (i) => !i.text.startsWith('Band') }, y: { title: 'kWh per hour' }, plugins: { nowLine: { index: hour + frac, label: isLive ? 'Now' : 'Replay' } } })}
           role="img" aria-label={`Fleet demand forecast; observed up to ${formatHourLabel(hour)}`}
@@ -49,9 +49,9 @@ function ForecastPanel({ T, scenarios, isLive }) {
       </div>
     </Panel>
   )
-}
+})
 
-function AnomalyPanel({ T, scenarios }) {
+const AnomalyPanel = memo(function AnomalyPanel({ T, scenarios }) {
   const alerts = useGridStore((s) => s.alerts)
   const { hour } = splitT(T)
   const rows = hourlyAnomaliesToday(null, T, scenarios)
@@ -61,10 +61,10 @@ function AnomalyPanel({ T, scenarios }) {
   const observed = Array.from({ length: 24 }, (_, h) => rows.find((r) => r.hour === h)?.value ?? null)
   return (
     <Panel>
-      <PanelHeader title="Anomaly detection" description={`${hour} completed hours scored against the same hour over the last 14 days (robust z-score). Hours after now are never scored.`} />
-      <div style={{ height: 200 }}>
+      <PanelHeader title="Anomaly detection" description={`${hour} completed hours scored against the same hour on recent days of the same kind (robust z-score). Hours after now are never scored.`} />
+      <div className="gp-chart" style={{ height: 200 }}>
         <Bar
-          data={{ labels: HOUR_LABELS, datasets: [{ label: 'Observed fleet kWh', data: observed, backgroundColor: rows.map((r) => alpha(r.anomaly ? TOKENS.critical : TOKENS.cyan, 0.4)), borderColor: rows.map((r) => (r.anomaly ? TOKENS.critical : TOKENS.cyan)), borderWidth: 1, borderRadius: 2 }] }}
+          data={{ labels: HOUR_LABELS, datasets: [{ label: 'Observed fleet kWh', data: observed, backgroundColor: rows.map((r) => (r.anomaly ? TOKENS.critical : SERIES[0])), borderRadius: 4 }] }}
           options={chartOptions({ y: { title: 'kWh' }, tooltip: { callbacks: { afterLabel: (c) => { const r = rows.find((x) => x.hour === c.dataIndex); return r ? `expected ${r.expected.toFixed(0)} · z ${r.z.toFixed(1)}${r.anomaly ? ' — anomaly' : ''}` : '' } } } })}
           role="img" aria-label={`Observed fleet consumption per hour; ${flags.length} anomalous hours`}
         />
@@ -76,9 +76,9 @@ function AnomalyPanel({ T, scenarios }) {
       </div>
     </Panel>
   )
-}
+})
 
-function ClusterPanel({ day }) {
+const ClusterPanel = memo(function ClusterPanel({ day }) {
   const openHousehold = useGridStore((s) => s.openHousehold)
   const c = clustering(day)
   const { coords, explained } = useMemo(() => pca2(c.points), [c])
@@ -86,8 +86,10 @@ function ClusterPanel({ day }) {
     datasets: c.names.map((name, k) => ({
       label: `${name} (${c.sizes[k]})`,
       data: coords.map((p, i) => ({ x: p[0], y: p[1], i })).filter((p) => c.labels[p.i] === k),
-      backgroundColor: alpha(SERIES[k % SERIES.length], 0.5),
-      borderColor: SERIES[k % SERIES.length],
+      backgroundColor: SERIES[k % SERIES.length],
+      pointStyle: SERIES_SHAPES[k % SERIES_SHAPES.length],
+      borderColor: k === 4 ? SERIES[k] : TOKENS.surface, // the cross has no fill, so its line is its colour
+      borderWidth: 2,
       pointRadius: 7,
       pointHoverRadius: 9,
     })),
@@ -95,7 +97,7 @@ function ClusterPanel({ day }) {
   return (
     <Panel id="clusters">
       <PanelHeader title="Behaviour clusters" description={`k-means (k = 5) on each meter’s 14-day load shape and weekend ratio, projected onto two principal components (${Math.round((explained[0] + explained[1]) * 100)}% of variance). Silhouette ${c.silhouette.toFixed(2)}. Select a point to open the meter.`} />
-      <div style={{ height: 240 }}>
+      <div className="gp-chart" style={{ height: 240 }}>
         <Scatter data={data}
           options={chartOptions({ legend: true, x: { type: 'linear', title: 'PC 1' }, y: { title: 'PC 2', beginAtZero: false }, interaction: { mode: 'nearest', intersect: true }, tooltip: { callbacks: { label: (ctx) => `${HH[ctx.raw.i].id} ${HH[ctx.raw.i].name}` } },
             onClick: (_e, els, chart) => { const el = els[0]; if (el) openHousehold(chart.data.datasets[el.datasetIndex].data[el.index].i) },
@@ -111,29 +113,28 @@ function ClusterPanel({ day }) {
               <span className="block text-sm text-ink truncate">{name}</span>
               <span className="block gp-caption truncate">{HH.filter((_h, i) => c.labels[i] === k).map((h) => h.id).join(', ')}</span>
             </span>
-            <span className="w-20"><Sparkline values={c.centroids[k].slice(0, 24)} tone="violet" height={24} label={`${name} average day`} /></span>
+            <span className="w-20"><Sparkline values={c.centroids[k].slice(0, 24)} tone="cyan" height={24} label={`${name} average day`} /></span>
           </li>
         ))}
       </ul>
     </Panel>
   )
-}
+})
 
-function Scorecard({ day }) {
+const Scorecard = memo(function Scorecard({ day }) {
   const rows = scorecard(day)
   return (
     <Panel>
       <PanelHeader title="Model scorecard" description="Every figure is a backtest on the simulated history, computed in your browser just now." action={<Badge tone="teal" icon={Brain}>Computed</Badge>} />
       <ul className="grid gap-3">
         {rows.map((r) => {
-          const tone = r.score >= 85 ? 'good' : r.score >= 60 ? 'warn' : 'critical'
           return (
             <li key={r.key}>
               <div className="flex items-baseline justify-between gap-3">
                 <div className="min-w-0"><div className="text-sm text-ink font-semibold">{r.name}</div><div className="gp-caption">{r.method}</div></div>
-                <div className={cx('gp-num text-sm text-tone whitespace-nowrap', `tone-${tone}`)}>{r.metric}</div>
+                <div className="gp-num text-sm text-ink">{r.metric}</div>
               </div>
-              <ProgressBar className="mt-1.5" value={r.score} tone={tone} label={`${r.name} score`} />
+              <ProgressBar className="mt-1.5" value={r.score} label={`${r.name} score`} />
               <div className="text-xs text-muted mt-1">{r.detail}</div>
             </li>
           )
@@ -141,9 +142,9 @@ function Scorecard({ day }) {
       </ul>
     </Panel>
   )
-}
+})
 
-function Heatmap({ T, scenarios }) {
+const Heatmap = memo(function Heatmap({ T, scenarios }) {
   const quality = useAdaptiveQuality()
   const settings = useGridStore((s) => s.settings)
   const visual = normalizeVisualSettings(settings)
@@ -185,17 +186,17 @@ function Heatmap({ T, scenarios }) {
           </ErrorBoundary>
         ) : (
           <div className="relative overflow-x-auto" role="region" aria-label="Hourly heatmap grid (scrolls sideways on small screens)" tabIndex={0} /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard-focusable */>
-            <table className="w-full border-separate" style={{ borderSpacing: 2, minWidth: 560 }}>
+            <table className="w-full border-separate table-fixed" style={{ borderSpacing: 2, minWidth: 560 }}>
               <caption className="sr-only">Hourly kWh by day</caption>
-              <thead><tr><th scope="col" className="sr-only">Day</th>{HOUR_LABELS.map((l, h) => <th key={l} scope="col" className="gp-caption font-normal">{h % 3 === 0 ? l.slice(0, 2) : <span className="sr-only">{l}</span>}</th>)}</tr></thead>
+              <thead><tr><th scope="col" className="w-14"><span className="sr-only">Day</span></th>{HOUR_LABELS.map((l, h) => <th key={l} scope="col" className="gp-caption font-normal relative">{h % 3 === 0 ? l.slice(0, 2) : <span className="sr-only">{l}</span>}</th>)}</tr></thead>
               <tbody>
                 {grid.map((row, d) => (
                   <tr key={labels[d]}>
                     <th scope="row" className="gp-caption font-normal text-left pr-2 whitespace-nowrap">{labels[d]}</th>
                     {row.map((v, h) => (
                       <td key={h} title={v == null ? `${labels[d]} ${HOUR_LABELS[h]}: not yet observed` : `${labels[d]} ${HOUR_LABELS[h]}: ${v.toFixed(1)} kWh`}
-                        className="h-7 rounded-sm text-center text-xs tabular-nums"
-                        style={v == null ? { outline: `1px dashed ${TOKENS.border}` } : { background: heatCss(v / max), color: heatText(v / max) }}>
+                        className="h-7 rounded-sm relative"
+                        style={v == null ? { outline: `1px dashed ${TOKENS.border}` } : { background: heatCss(v / max), }}>
                         <span className="sr-only">{v == null ? 'not yet observed' : `${v.toFixed(1)} kWh`}</span>
                       </td>
                     ))}
@@ -212,14 +213,14 @@ function Heatmap({ T, scenarios }) {
         )}
       </Panel>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Hottest hour" value={formatHourLabel(hottest.h)} unit={`${labels[hottest.d]} · ${hottest.v.toFixed(1)} kWh`} tone="critical" />
+        <Stat label="Hottest hour" value={formatHourLabel(hottest.h)} unit={`${labels[hottest.d]} · ${hottest.v.toFixed(1)} kWh`} />
         <Stat label="Coolest hour" value={formatHourLabel(coolest.h)} unit={`${labels[coolest.d]} · ${coolest.v.toFixed(1)} kWh`} tone="cyan" />
-        <Stat label="Evening peak share" value={`${Math.round(peakShareWeek * 100)}%`} unit="of kWh in 17–22 h" tone="warn" />
+        <Stat label="Evening peak share" value={`${Math.round(peakShareWeek * 100)}%`} unit="of kWh in 17–22 h" />
         <Stat label="Observed hours" value={flat.length} unit={`${HISTORY_DAYS > 7 ? 7 : HISTORY_DAYS} days + today`} />
       </div>
     </div>
   )
-}
+})
 
 export default function PageAnalytics() {
   const { T, isLive } = useViewTime()
@@ -228,20 +229,21 @@ export default function PageAnalytics() {
   const tab = params.get('tab') === 'heatmap' ? 'heatmap' : 'models'
   const setTab = (t) => setParams((p) => { const n = new URLSearchParams(p); if (t === 'models') n.delete('tab'); else n.set('tab', t); return n }, { replace: true })
   const { day } = splitT(T)
+  const tm = minuteT(T)
   return (
     <div>
-      <PageHeader eyebrow="Insights" title="Analytics" description="The forecasting, anomaly, clustering, peak and bill models — with the evidence behind every number." />
+      <PageHeader title="Analytics" description="The forecasting, anomaly, clustering, peak and bill models, with the evidence behind every number." />
       <Tabs label="Analytics sections" idPrefix="an" value={tab} onChange={setTab} className="mb-4" tabs={[{ id: 'models', label: 'Models', icon: Brain }, { id: 'heatmap', label: 'Heatmap', icon: Grid3x3 }]} />
       <TabPanel id="models" value={tab} idPrefix="an">
         <div className="grid xl:grid-cols-2 gap-4">
-          <ForecastPanel T={T} scenarios={scenarios} isLive={isLive} />
-          <AnomalyPanel T={T} scenarios={scenarios} />
+          <ForecastPanel T={tm} scenarios={scenarios} isLive={isLive} />
+          <AnomalyPanel T={tm} scenarios={scenarios} />
           <Scorecard day={day} />
           <div className="xl:col-span-2"><ClusterPanel day={day} /></div>
         </div>
       </TabPanel>
       <TabPanel id="heatmap" value={tab} idPrefix="an">
-        <Heatmap T={T} scenarios={scenarios} />
+        <Heatmap T={tm} scenarios={scenarios} />
       </TabPanel>
     </div>
   )

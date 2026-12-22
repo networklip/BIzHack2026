@@ -9,6 +9,7 @@ import { bill, dailyKwh, cheapestTariff, consumedToday, stressAt, indexOf } from
 import { stressBand, efficiencyBand } from '../sim/status'
 import { SCENARIO_TYPES } from '../sim/scenarios'
 import { splitT } from '../sim/clock'
+import { budgetStatus } from '../sim/budget'
 import { forecastToday, peakForecast, clustering, clusterOf, householdExpected, scorecard } from '../ai/models'
 import { DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from '../sim/scheduler'
 
@@ -27,6 +28,8 @@ const PAGE_WORDS = [
   [['setting', 'profile'], 'profile', 'Opening Profile & settings.'],
   [['home', 'overview'], 'home', 'Going to Home.'],
 ]
+
+const SCENARIO_WORDS = { heatwave: /heat\s?wave|heat event/, feederFault: /feeder|outage/, solarDip: /solar (dip|drop|loss)|cloud/, meterTamper: /tamper|theft/ }
 
 function findHousehold(t, ctx) {
   const m = t.match(/hh[-\s]?0?(\d{1,2})/i)
@@ -56,7 +59,7 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
 
   // ── Dashboard control ───────────────────────────────────────────────────────
   if (/\bexport\b|download (the )?alerts/.test(t)) return act('export_alerts', { format: t.includes('json') ? 'json' : 'csv' }, 'Exporting the alert log with your Profile export settings.')
-  const scen = Object.entries(SCENARIO_TYPES).find(([key, s]) => t.includes(s.label.toLowerCase().split(' ')[0]) || t.includes(key.toLowerCase()) || (key === 'meterTamper' && /tamper|theft/.test(t)) || (key === 'feederFault' && /feeder|outage/.test(t)))
+  const scen = Object.entries(SCENARIO_TYPES).find(([key, s]) => t.includes(s.label.toLowerCase()) || SCENARIO_WORDS[key]?.test(t))
   if (scen && /\b(trigger|simulate|start|inject|run|cause)\b/.test(t)) return act('trigger_scenario', { type: scen[0] }, `Triggering **${scen[1].label}** — ${scen[1].summary} Watch the detector raise alerts within a few seconds, then resolve them when it ends.`)
   const zone = ['north', 'south', 'east', 'west'].find((z) => t.includes(`${z} zone`) || t.includes(`zone ${z}`) || (t.includes('filter') && t.includes(z)))
   if (zone) return act('set_filter', { key: 'zone', value: zone[0].toUpperCase() + zone.slice(1) }, `Filtering to the **${zone[0].toUpperCase() + zone.slice(1)} zone**.`)
@@ -91,6 +94,15 @@ export function localAnswer(text, ctx = {}, prefs = {}) {
   }
 
   // ── Household questions ─────────────────────────────────────────────────────
+  if (/\b(target|budget|on track)\b/.test(t)) {
+    const idx = hh ?? indexOf(ctx.myHousehold || 'HH-06')
+    const id = HH[idx].id
+    const target = ctx.budgets?.[id]
+    if (!target) return { text: `**${id}** has no monthly target yet. Set one in its **Plan** tab; a typical month is ${rupees(bill(idx))}.`, actions: [] }
+    const s = budgetStatus(idx, T, scenarios, target)
+    return { text: `**${id}** has spent **${rupees(s.soFar)}** of its **${rupees(target)}** target and is heading for **${rupees(s.projected)}**, ${rupees(Math.abs(s.gap))} ${s.gap > 0 ? 'over' : 'under'}. That leaves ${rupees(s.perDayLeft)} a day; a typical day costs ${rupees(s.usualPerDay)}.`, actions: [] }
+  }
+
   if (hh !== null) {
     const h = HH[hh]
     const monthly = bill(hh)

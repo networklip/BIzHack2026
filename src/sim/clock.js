@@ -30,6 +30,12 @@ export function splitT(T) {
 
 export const dayOf = (T) => Math.floor(T / 24)
 
+/**
+ * T held to the start of its minute. Hourly charts take this instead of T, so they redraw once
+ * a minute rather than on every two-second tick.
+ */
+export const minuteT = (T) => Math.floor(T * 60) / 60
+
 /** Day of week with Monday = 0. Day 0 (1970-01-01) was a Thursday. */
 export function dayOfWeek(day) {
   return ((day + 3) % 7 + 7) % 7

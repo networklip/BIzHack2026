@@ -20,17 +20,3 @@ export const HOUSEHOLDS = [
   { id: 'HH-14', name: 'Patel Farm',         type: 'Residential', zone: 'South', city: 'Bangalore', avgKwh: 2.9,  effScore: 75, tariff: 'Agricultural', solar: false, residents: 5, segment: 'Morning Spiker' },
   { id: 'HH-15', name: 'AutoParts Factory',  type: 'Industrial',  zone: 'East',  city: 'Kolkata',   avgKwh: 13.1, effScore: 38, tariff: 'Industrial',  solar: false, residents: 0, segment: 'Steady Industrial' },
 ]
-
-export const HOUSEHOLDS_BY_ID = Object.fromEntries(
-  HOUSEHOLDS.map((h) => [h.id, h])
-)
-
-export function getHouseholdById(id) {
-  return HOUSEHOLDS_BY_ID[id] || null
-}
-
-export function getHouseholdByNumber(number) {
-  const id = `HH-${String(number).padStart(2, '0')}`
-  return getHouseholdById(id)
-}
-

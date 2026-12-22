@@ -22,7 +22,7 @@ const METRICS = [
 ]
 
 function useCommunityData() {
-  const clockMs = useGridStore((s) => s.clockMs)
+  const clockMs = useGridStore((s) => Math.floor(s.clockMs / 60000) * 60000) // to the minute is enough here
   const scenarios = useGridStore((s) => s.scenarios)
   const T = msToT(clockMs)
   const hourKey = Math.floor(T)
@@ -194,7 +194,7 @@ export default function PageCommunity() {
   const setTab = (t) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', t); return n }, { replace: true })
   return (
     <div>
-      <PageHeader eyebrow="Community" title="Community" description="How your household compares, and this week’s challenges. Everything is computed from the simulated meter history." />
+      <PageHeader title="Community" description="How your household compares, and this week’s challenges. Everything is computed from the simulated meter history." />
       <Tabs label="Community sections" idPrefix="cm" value={tab} onChange={setTab} className="mb-4" tabs={[{ id: 'leaderboard', label: 'Leaderboard', icon: Trophy }, { id: 'challenges', label: 'Challenges', icon: Target }]} />
       <TabPanel id="leaderboard" value={tab} idPrefix="cm"><Leaderboard /></TabPanel>
       <TabPanel id="challenges" value={tab} idPrefix="cm"><Challenges /></TabPanel>

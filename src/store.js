@@ -4,9 +4,10 @@
  */
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { createUISlice, mergeSettings, DEFAULT_FILTERS, normalizeJoined } from './store/uiSlice'
-import { createDataSlice, mergeKpis } from './store/dataSlice'
-import { createAlertSlice, makeAlert } from './store/alertSlice'
+import { createUISlice } from './store/uiSlice'
+import { createDataSlice } from './store/dataSlice'
+import { createAlertSlice } from './store/alertSlice'
+import { restoreState, sharedState, CHAT_KEPT, LIST_KEPT } from './store/persisted'
 
 const STORAGE_KEY = 'gridpulse-v3'
 const WRITE_DELAY_MS = 800
@@ -15,6 +16,7 @@ const WRITE_DELAY_MS = 800
 // wasted work. Coalesce writes and flush when the page is hidden or closed.
 const pendingWrites = new Map()
 let writeTimer = null
+let storageOff = false
 
 function flushWrites() {
   clearTimeout(writeTimer)
@@ -28,6 +30,7 @@ function flushWrites() {
 const debouncedStorage = {
   getItem: (name) => pendingWrites.get(name) ?? localStorage.getItem(name),
   setItem: (name, value) => {
+    if (storageOff) return
     pendingWrites.set(name, value)
     if (!writeTimer) writeTimer = setTimeout(flushWrites, WRITE_DELAY_MS)
   },
@@ -54,75 +57,51 @@ export const useGridStore = create(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => debouncedStorage),
-      merge: (persistedState, currentState) => {
-        const source = persistedState && typeof persistedState === 'object' ? persistedState : {}
-        const alerts = Array.isArray(source.alerts)
-          ? source.alerts.filter((a) => a && typeof a === 'object').map((a) => makeAlert(a)).slice(0, 50)
-          : currentState.alerts
-        
-        // Using DEFAULT values directly to ensure no undefined property errors
-        const { date: _legacyDate, ...savedFilters } = source.filters || currentState.filters
-        // Light theme was retired (DESIGN.md is dark-only); ignore any persisted value.
-        // focusedCityId / chat ids / kpis from older versions are dropped or normalised here.
-        const { theme: _legacyTheme, focusedCityId: _legacyCity, kpis: _legacyKpis, ...rest } = source
-        return {
-          ...currentState,
-          ...rest,
-          filters: { ...DEFAULT_FILTERS, ...savedFilters },
-          kpis: mergeKpis(currentState.kpis),
-          settings: mergeSettings(source.settings || currentState.settings),
-          alerts,
-          joinedChallenges: normalizeJoined(source.joinedChallenges),
-          notifications: Array.isArray(source.notifications) ? source.notifications.filter((n) => n && typeof n.id === 'string') : currentState.notifications,
-        }
-      },
+      merge: (persistedState, currentState) => ({ ...currentState, ...restoreState(persistedState, currentState) }),
       partialize: (s) => ({
         settings: s.settings,
         filters: s.filters,
-        selectedHousehold: s.selectedHousehold,
         timelineMode: s.timelineMode,
         onboardingSeen: s.onboardingSeen,
         myHousehold: s.myHousehold,
+        plan: s.plan,
         scenarios: s.scenarios,
         dismissedBanners: s.dismissedBanners,
         joinedChallenges: s.joinedChallenges,
         reportsGenerated: s.reportsGenerated,
-        notifications: s.notifications.slice(0, 50),
-        chatHistory: s.chatHistory.slice(-30).map(({ streaming: _s, ...m }) => m),
-        alerts: s.alerts.slice(0, 50),
+        notifications: s.notifications.slice(0, LIST_KEPT),
+        chatHistory: s.chatHistory.slice(-CHAT_KEPT).filter((m) => m.content).map(({ streaming: _s, ...m }) => m),
+        alerts: s.alerts.slice(0, LIST_KEPT),
       }),
     }
   )
 )
 
 
-// Keep user-level data in sync across open tabs. View state (filters, page, timeline,
-// focused city) stays per-tab so one tab doesn't rearrange another.
+/** Forget everything saved on this device and stop saving, so "Reset everything" sticks. */
+export function eraseSavedState() {
+  storageOff = true
+  clearTimeout(writeTimer)
+  writeTimer = null
+  pendingWrites.clear()
+  localStorage.removeItem(STORAGE_KEY)
+}
+
+// Keep user-level data in sync across open tabs. View state (filters, page, timeline) stays
+// per-tab so one tab doesn't rearrange another.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key !== STORAGE_KEY || !event.newValue) return
     try {
-      const incoming = JSON.parse(event.newValue)?.state
-      if (!incoming) return
       const s = useGridStore.getState()
-      const next = {
-        settings: mergeSettings(incoming.settings || s.settings),
-        onboardingSeen: incoming.onboardingSeen ?? s.onboardingSeen,
-        joinedChallenges: incoming.joinedChallenges ? normalizeJoined(incoming.joinedChallenges) : s.joinedChallenges,
-        reportsGenerated: incoming.reportsGenerated ?? s.reportsGenerated,
-        alerts: Array.isArray(incoming.alerts) ? incoming.alerts.map(makeAlert) : s.alerts,
-        notifications: Array.isArray(incoming.notifications) ? incoming.notifications : s.notifications,
-        chatHistory: Array.isArray(incoming.chatHistory) ? incoming.chatHistory : s.chatHistory,
-      }
-      const current = {
-        settings: mergeSettings(s.settings), onboardingSeen: s.onboardingSeen, joinedChallenges: s.joinedChallenges,
-        reportsGenerated: s.reportsGenerated, alerts: s.alerts.slice(0, 50), notifications: s.notifications.slice(0, 50), chatHistory: s.chatHistory.slice(-20),
-      }
-      // Applying triggers our own write (and a storage event in the other tab) — only do it
+      const next = sharedState(JSON.parse(event.newValue)?.state, s)
+      // A reply still streaming here is newer than whatever the other tab saved.
+      if (s.chatHistory.some((m) => m.streaming)) next.chatHistory = s.chatHistory
+      // Applying triggers our own write (and a storage event in the other tab), so only do it
       // when something shared actually changed, or the two tabs would echo writes forever.
-      if (JSON.stringify(next) === JSON.stringify(current)) return
-      pendingWrites.delete(STORAGE_KEY) // the other tab's write is newer than ours
-      useGridStore.setState(next)
+      const changed = Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(sharedState({ [k]: s[k] }, s)[k]))
+      if (!changed.length) return
+      useGridStore.setState(Object.fromEntries(changed.map((k) => [k, next[k]])))
     } catch {
       // Ignore malformed payloads from other versions of the app
     }

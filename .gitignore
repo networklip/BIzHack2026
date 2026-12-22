@@ -8,3 +8,7 @@ dist
 .superpowers/
 test-results
 playwright-report
+
+# Per-machine tool state
+.claude/*.lock
+.impeccable/live/

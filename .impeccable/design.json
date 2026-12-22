@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-08-23T00:00:00.000Z",
+  "title": "Design System: GridPulse",
+  "extensions": {
+    "colorMeta": {
+      "void": { "role": "neutral", "displayName": "Void", "canonical": "#050a14", "tonalRamp": ["#000000", "#02050a", "#050a14", "#0a1420", "#152538", "#2a4460", "#5a7fa8", "#a8c8e0"] },
+      "panel-glass": { "role": "neutral", "displayName": "Panel Glass", "canonical": "rgba(255,255,255,0.07)" },
+      "signal-cyan": { "role": "primary", "displayName": "Signal Cyan", "canonical": "#00d4ff", "tonalRamp": ["#001a20", "#003244", "#004d66", "#007a99", "#00a3cc", "#00d4ff", "#66e5ff", "#ccf5ff"] },
+      "pulse-teal": { "role": "secondary", "displayName": "Pulse Teal", "canonical": "#00ffcc", "tonalRamp": ["#001f19", "#003d31", "#005c4a", "#008a6f", "#00c299", "#00ffcc", "#66ffde", "#ccffef"] },
+      "anomaly-violet": { "role": "tertiary", "displayName": "Anomaly Violet", "canonical": "#8855ff", "tonalRamp": ["#170f33", "#2d1e66", "#442d99", "#5c3ccc", "#7348e6", "#8855ff", "#b18fff", "#dac9ff"] },
+      "alert-amber": { "role": "status-warning", "displayName": "Alert Amber", "canonical": "#ffaa00", "tonalRamp": ["#332200", "#4d3300", "#664400", "#996600", "#cc8800", "#ffaa00", "#ffc966", "#ffe4b3"] },
+      "fault-red": { "role": "status-critical", "displayName": "Fault Red", "canonical": "#ff4444", "tonalRamp": ["#330d0d", "#4d1414", "#661a1a", "#992727", "#cc3333", "#ff4444", "#ff8a8a", "#ffc4c4"] },
+      "clear-green": { "role": "status-good", "displayName": "Clear Green", "canonical": "#00ff88", "tonalRamp": ["#00331b", "#004d29", "#006636", "#009951", "#00cc6d", "#00ff88", "#66ffb8", "#ccffe4"] },
+      "reward-gold": { "role": "gamification", "displayName": "Reward Gold", "canonical": "#ffd700", "tonalRamp": ["#332b00", "#4d4100", "#665700", "#998300", "#ccaf00", "#ffd700", "#ffe666", "#fff4b3"] },
+      "ice-white": { "role": "neutral", "displayName": "Ice White", "canonical": "#e0f4ff" }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The GRIDPULSE wordmark on Hero only — the single largest type moment in the system." },
+      "label": { "displayName": "Label", "purpose": "Field labels, badges, nav items, section titles — the connective tissue between readouts." },
+      "body": { "displayName": "Body", "purpose": "Prose only: descriptions, table cells, chat messages, settings copy." }
+    },
+    "shadows": [
+      { "name": "live-flash-glow", "value": "0 0 12px {statusColor}44", "purpose": "Stat tile border/glow when its live value changes; color matches the value's own status color." },
+      { "name": "hover-lift-glow", "value": "0 0 20px {accentColor}44", "purpose": "Primary button hover, paired with translateY(-2px)." },
+      { "name": "wordmark-glow", "value": "0 0 30px rgba(0,212,255,0.7), 0 0 60px rgba(0,212,255,0.3)", "purpose": "Reserved for the Hero GRIDPULSE wordmark — the strongest glow in the system." },
+      { "name": "ambient-tick-glow", "value": "0 0 6px {accentColor}", "purpose": "Small accent marks: SectionTitle tick, live-status dots." }
+    ],
+    "motion": [
+      { "name": "duration-fast", "value": "150ms", "purpose": "Micro state changes (hover color shifts)." },
+      { "name": "duration-normal", "value": "300ms", "purpose": "Default transition for most interactive state changes." },
+      { "name": "duration-slow", "value": "600ms", "purpose": "Stat-tile live-flash decay, page transition wipe." },
+      { "name": "duration-spring", "value": "400ms", "purpose": "Reserved for spring/overshoot motion (panel entrances)." },
+      { "name": "ease-live-flash", "value": "cubic-bezier(0.34, 1.56, 0.64, 1)", "purpose": "Current bounce/overshoot easing on Stat flash and toasts — flagged by the design detector as dated; candidate for replacement with an exponential ease-out on the next motion pass." }
+    ],
+    "breakpoints": [
+      { "name": "mobile", "value": "<720px" },
+      { "name": "tablet", "value": "720–1119px" },
+      { "name": "desktop", "value": "≥1120px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Status-colored gradient CTA with glow-on-hover, used for the Hero launch actions and other primary calls to action.",
+      "html": "<button class=\"ds-btn-primary\">⚡ LAUNCH DASHBOARD</button>",
+      "css": ".ds-btn-primary { background: linear-gradient(135deg, rgba(0,212,255,0.13), rgba(0,212,255,0.05)); border: 1px solid #00d4ff; color: #00d4ff; font-family: 'Orbitron', monospace; font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; padding: 11px 28px; border-radius: 4px; cursor: pointer; transition: all 0.3s; } .ds-btn-primary:hover { box-shadow: 0 0 20px rgba(0,212,255,0.27); transform: translateY(-2px); } .ds-btn-primary:focus-visible { outline: 2px solid #00d4ff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Nav Link",
+      "kind": "nav",
+      "refersTo": "button-primary",
+      "description": "Top-nav route button; active state fills with a translucent cyan pill and glow.",
+      "html": "<button class=\"ds-nav-link ds-nav-link--active\"><span class=\"ds-nav-key\">[2]</span>CITY</button>",
+      "css": ".ds-nav-link { background: transparent; border: 1px solid rgba(0,212,255,0.15); color: rgba(224,244,255,0.55); font-family: 'Inter', sans-serif; font-size: 9px; font-weight: 500; padding: 4px 8px; border-radius: 4px; cursor: pointer; transition: all 0.2s; } .ds-nav-link--active { background: rgba(0,212,255,0.12); border-color: #00d4ff; color: #00d4ff; box-shadow: 0 0 8px rgba(0,212,255,0.2); } .ds-nav-key { opacity: 0.35; font-size: 7px; margin-right: 2px; }"
+    },
+    {
+      "name": "Panel Card",
+      "kind": "card",
+      "refersTo": "panel-card",
+      "description": "The base glass surface every section is built on — translucent white over the void, cyan border, backdrop blur, no drop shadow.",
+      "html": "<div class=\"ds-panel\"><div class=\"ds-panel-body\">Panel content</div></div>",
+      "css": ".ds-panel { background: rgba(255,255,255,0.07); border: 1px solid rgba(0,212,255,0.2); border-radius: 8px; backdrop-filter: blur(8px); padding: 14px; }"
+    },
+    {
+      "name": "Stat Tile",
+      "kind": "custom",
+      "description": "Signature live-readout component: label above, Orbitron numeric value, unit below. Flashes a status-colored border/glow on value change.",
+      "html": "<div class=\"ds-stat\"><div class=\"ds-stat-label\">GRID STRESS</div><div class=\"ds-stat-value\">68%</div><div class=\"ds-stat-unit\">Current load</div></div>",
+      "css": ".ds-stat { background: rgba(255,255,255,0.07); border: 1px solid rgba(0,212,255,0.2); border-radius: 8px; padding: 14px; text-align: center; transition: all 600ms cubic-bezier(0.34,1.56,0.64,1); } .ds-stat-label { font-size: 9px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(224,244,255,0.4); margin-bottom: 6px; } .ds-stat-value { font-family: 'Orbitron', monospace; font-size: 22px; font-weight: 700; color: #ffaa00; text-shadow: 0 0 12px rgba(255,170,0,0.4); } .ds-stat-unit { font-size: 11px; color: rgba(224,244,255,0.5); margin-top: 2px; }"
+    },
+    {
+      "name": "Section Title",
+      "kind": "custom",
+      "refersTo": "section-title",
+      "description": "Recurring cyan-ticked uppercase label that opens every panel section.",
+      "html": "<div class=\"ds-section-title\"><span class=\"ds-section-tick\"></span>HOURLY CONSUMPTION TODAY</div>",
+      "css": ".ds-section-title { font-family: 'Orbitron', monospace; font-size: 11px; font-weight: 700; letter-spacing: 2px; color: #00ffcc; text-transform: uppercase; display: flex; align-items: center; gap: 8px; } .ds-section-tick { width: 3px; height: 14px; background: #00ffcc; border-radius: 2px; box-shadow: 0 0 6px #00ffcc; display: inline-block; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Ops Deck",
+    "overview": "GridPulse reads as a live command deck watching a national power grid after dark — the interface itself is the night sky the grid pulses through. The canvas is near-black (#050a14), and everything that matters announces itself with colored light rather than ink: cyan for the neutral signal, amber for rising stress, red for fault, green for clear, violet for anomaly. Nothing sits on a white card. Depth comes from translucent glass panels stacked on darkness and from glow radiating outward from live values, not from gray drop shadows. The deck is dense on purpose. This is a monitoring surface for an operator (and, in this product's dual life, a scoreboard for a household competing on efficiency) — screens should read as 'there is a lot happening here and it's all live,' not as a poster with one big idea. Whitespace is used to group related readouts, never to fill a screen with a single centered thought. Where a surface currently feels sparse (Hero is the flagged example), the fix is to add more live, purposeful signal — more readouts, more ambient motion, more of the grid visibly alive — not to blow up type size and call it done.",
+    "keyCharacteristics": [
+      "Near-black void canvas; color is light, not decoration",
+      "Glow (colored blur) is the elevation system — there are no gray shadows anywhere",
+      "Orbitron for anything numeric/label/title; Inter only for prose",
+      "Density over emptiness: every surface should feel instrumented and alive",
+      "Status color is semantic and consistent: cyan=neutral/live, amber=warning, red=critical, green=good, violet=anomaly/AI"
+    ],
+    "rules": [
+      { "name": "The Light-Not-Ink Rule", "body": "Meaning is carried by colored glow and color-coded status, never by dark text on a light card. If a value matters, it gets a status color; if it doesn't, it's ice-white-muted.", "section": "colors" },
+      { "name": "The Gold-Is-Gamification Rule", "body": "Reward gold never appears on an operational/monitoring surface (City, Stress, Analytics, Globe) — it is reserved entirely for the consumer-facing leaderboard/badges/challenges layer.", "section": "colors" },
+      { "name": "The One Wordmark Rule", "body": "True Display-scale type (26px+) is reserved for the GRIDPULSE wordmark itself. Everything else that looks big should be a numeric readout, not a second display headline.", "section": "typography" },
+      { "name": "The Deck-Density Rule", "body": "A finished page should feel instrumented: multiple live panels visible without scrolling, not one centered idea with room around it.", "section": "layout" },
+      { "name": "The Glow-Not-Shadow Rule", "body": "Nothing in this system ever gets a neutral gray box-shadow. If an element needs to lift, it either gets tonal glass layering (structural) or a status-colored glow (live/interactive).", "section": "elevation" }
+    ],
+    "dos": [
+      "Do use a status color (cyan/amber/red/green/violet) for every number that represents live grid state; use ice-white-muted only for non-live captions.",
+      "Do default new panels to the deck's existing density (multiple live readouts per screen) rather than a single centered focal element.",
+      "Do use glow (colored blur) for every elevation/emphasis need; never introduce a gray box-shadow.",
+      "Do keep Orbitron for anything numeric, labeled, or titled; keep Inter confined to prose."
+    ],
+    "donts": [
+      "Don't center a page around one large empty hero block the way the current Hero page does — that's the confirmed anti-pattern, not the standard.",
+      "Don't use Reward Gold outside the gamification surfaces (Leaderboard, Challenges, Profile, badges).",
+      "Don't introduce a second display-scale headline anywhere outside the Hero wordmark — scale up via numeric readouts instead.",
+      "Don't add rounded-full soft-SaaS shapes to panels or buttons; the instrument-panel radius scale (3–8px) is deliberate."
+    ]
+  }
+}

@@ -6,11 +6,11 @@ import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement,
   ScatterController, LineController, BarController, Tooltip, Legend, Filler,
 } from 'chart.js'
-import { TOKENS, alpha, SERIES } from '../theme/tokens'
+import { TOKENS, alpha, SERIES, SERIES_SHAPES } from '../theme/tokens'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, ScatterController, LineController, BarController, Tooltip, Legend, Filler)
 
-ChartJS.defaults.font.family = 'Inter, sans-serif'
+ChartJS.defaults.font.family = "Inter, 'Inter Fallback', sans-serif"
 ChartJS.defaults.font.size = 12
 ChartJS.defaults.color = TOKENS.textMuted
 
@@ -73,16 +73,26 @@ const axis = ({ title, format, min, max, stacked, beginAtZero = true, type } = {
   }
 }
 
+/** Legend keys that match the marks: a short line (dashed if the line is) or a filled swatch. */
+function legendLabels(chart) {
+  return ChartJS.defaults.plugins.legend.labels.generateLabels(chart).map((item) => {
+    const ds = chart.data.datasets[item.datasetIndex]
+    if (chart.config.type === 'scatter') return item
+    if ((ds.type || chart.config.type) === 'bar') return { ...item, pointStyle: 'rectRounded', lineWidth: 0 }
+    return { ...item, pointStyle: 'line', strokeStyle: ds.borderColor, lineWidth: 2, lineDash: ds.borderDash }
+  })
+}
+
 /** Base options for line/bar/scatter charts. */
-export function chartOptions({ x, y, legend = false, tooltip = {}, plugins = {}, animation = true, onClick, onHover, ...rest } = {}) {
+export function chartOptions({ x, y, legend = false, tooltip = {}, plugins = {}, onClick, onHover, ...rest } = {}) {
   return {
     responsive: true,
     maintainAspectRatio: false,
-    animation: animation ? { duration: 400 } : false,
+    animation: false, // these redraw as the clock moves; animating each redraw is just noise
     interaction: { mode: 'index', intersect: false },
     scales: { x: axis({ beginAtZero: false, type: 'category', ...x }), y: axis(y) },
     plugins: {
-      legend: legend ? { display: true, position: 'bottom', labels: { color: TOKENS.textMuted, font: { size: 12 }, boxWidth: 10, boxHeight: 10, padding: 12, usePointStyle: true, ...(legend.filter ? { filter: legend.filter } : {}) } } : { display: false },
+      legend: legend ? { display: true, position: 'bottom', labels: { color: TOKENS.textMuted, font: { size: 12 }, boxWidth: 10, boxHeight: 10, padding: 12, usePointStyle: true, generateLabels: legendLabels, ...(legend.filter ? { filter: legend.filter } : {}) } } : { display: false },
       tooltip: { backgroundColor: TOKENS.surfaceRaised, borderColor: TOKENS.borderStrong, borderWidth: 1, titleColor: TOKENS.text, bodyColor: TOKENS.textMuted, titleFont: { size: 12, weight: '600' }, bodyFont: { size: 12 }, padding: 10, ...tooltip },
       ...plugins,
     },
@@ -93,4 +103,4 @@ export function chartOptions({ x, y, legend = false, tooltip = {}, plugins = {},
 }
 
 export const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
-export { TOKENS, alpha, SERIES }
+export { TOKENS, alpha, SERIES, SERIES_SHAPES }

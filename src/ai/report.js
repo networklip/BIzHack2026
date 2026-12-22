@@ -9,8 +9,7 @@ import { FLEET, dayRow } from '../sim/fleet'
 import { bill, dailyKwh, eligibleTariffs, rateFor, isPeakHour, TOD_SURCHARGE, peakShare, consumedToday, billProjected, dailyHistory } from '../sim/selectors'
 import { dayOf, dayToDate, monthStartDay, daysInMonth, splitT, formatHourLabel } from '../sim/clock'
 import { efficiencyBand } from '../sim/status'
-import { scoreHourly } from './anomaly'
-import { historySeries, clusterOf, billEstimatorScores, HISTORY_DAYS } from './models'
+import { hourlyAnomaliesRecent, clusterOf, billEstimatorScores } from './models'
 import { recommendationsFor } from './recommendations'
 
 const monthName = (day) => dayToDate(day).toLocaleString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' })
@@ -36,15 +35,10 @@ export function monthlyHistory(i, T, n = 6) {
 
 /** Hours in the last 14 days the hourly detector flagged for this household. */
 export function recentAnomalies(i, T) {
-  const day = dayOf(T)
-  const series = historySeries(i, day, HISTORY_DAYS + 7)
-  return scoreHourly(series, { lookbackDays: 7 })
-    .filter((r) => r.anomaly)
-    .map((r) => {
-      const d = day - HISTORY_DAYS - 7 + Math.floor(r.index / 24)
-      return { day: d, hour: r.index % 24, when: `${dayToDate(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })} ${formatHourLabel(r.index % 24)}`, kwh: r.value, expected: r.expected, ratio: r.ratio }
-    })
-    .reverse()
+  return hourlyAnomaliesRecent(i, dayOf(T)).map(({ day, hour, value, expected, ratio }) => ({
+    day, hour, kwh: value, expected, ratio,
+    when: `${dayToDate(day).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' })} ${formatHourLabel(hour)}`,
+  }))
 }
 
 export function buildReport(i, T, scenarios = []) {

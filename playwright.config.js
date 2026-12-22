@@ -10,12 +10,13 @@ export default defineConfig({
   testDir: 'tests/e2e',
   testMatch: /.*\.spec\.js$/,
   timeout: 60_000,
-  fullyParallel: false,
-  workers: 1,
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 4,
   reporter: [['list']],
   use: { baseURL, channel, trace: 'off' },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1440, height: 900 } } },
+    { name: 'tablet', testMatch: /pages\.spec\.js$/, use: { viewport: { width: 820, height: 1180 }, hasTouch: true } },
     { name: 'phone', use: { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true } },
   ],
   webServer: process.env.SMOKE_URL ? undefined : {

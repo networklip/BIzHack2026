@@ -56,7 +56,7 @@ export function DataTable({ columns, rows, rowKey = 'id', caption, initialSort, 
                   {columns.filter((c) => c !== primary && !c.hideOnCard).map((c) => (
                     <div key={c.key} className="min-w-0">
                       <dt className="gp-label">{c.label}</dt>
-                      <dd className="text-sm text-ink truncate">{cell(c, row)}</dd>
+                      <dd className="text-sm text-ink break-words">{cell(c, row)}</dd>
                     </div>
                   ))}
                 </dl>

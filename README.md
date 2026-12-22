@@ -6,18 +6,20 @@ Everything you see is simulated on the device — it is a hackathon demo, not re
 
 ## Run
 
+Needs Node 22.12 or newer.
+
 ```bash
 npm install
-npm run dev            # http://localhost:3000
+npm run dev            # http://localhost:3000 (this machine only; add `-- --host` to open it to your network)
 ```
 
 | Command | What it does |
 |---|---|
 | `npm run lint` | ESLint (react, react-hooks, jsx-a11y) |
-| `npm test` | Vitest unit tests: simulation, models, API proxy, tokens |
+| `npm test` | Vitest unit tests in `tests/unit`: simulation, detection, models, budgets, store, assistant, API proxy, design tokens |
 | `npm run build` | Production build into `dist/` |
 | `npm run check` | lint + test + build |
-| `npm run test:e2e` | Playwright: every route without console errors at 1440×900 and 375×812, legacy redirects, key flows. `A11Y_ALL=1` adds an axe scan of every route. Uses the installed Edge on Windows (`PW_CHANNEL` to override). Starts the dev server unless `SMOKE_URL` is set. |
+| `npm run test:e2e` | Playwright. Every page at desktop, tablet and phone sizes (no console errors, no sideways scroll, axe WCAG 2.2 AA), old links, and the main flows. Uses the installed Edge on Windows (`PW_CHANNEL` to override). Starts the dev server unless `SMOKE_URL` is set. |
 | `npx playwright test -c playwright.visual.config.js` | Renders the two WebGL scenes headless and saves screenshots (`SHOT_DIR`) |
 
 ## How it works
@@ -26,6 +28,7 @@ npm run dev            # http://localhost:3000
 - **The live engine** — `src/sim/engine.js` samples all 15 meters every 2 s, runs a streaming anomaly detector per meter, and raises / auto-resolves / ages out alerts.
 - **The five models** — `src/ai/`, all in the browser: Holt-Winters vs seasonal-naive forecasting picked by rolling backtest (MAPE), rolling z-score anomaly detection scored against injected faults (precision / recall / F1), k-means clustering on load shapes (silhouette), peak-hour prediction, and a bill-estimate backtest. Every scorecard figure comes from a tested function.
 - **Demo events** — "Trigger event" in the status strip (heatwave, feeder fault, solar dip, meter tamper) perturbs the simulation; the detector raises alerts within a few seconds and resolves them when the event ends.
+- **Bill targets and savings plans** — each household's Plan tab (`src/sim/budget.js`). Set a monthly target to see where the bill is heading, what is left per day and the running bill; choose recommendations to see their combined effect. Home shows the progress for "My home", and a notification appears once a month if the projection passes the target. Saved in the browser.
 - **Assistant** — streams from Claude through `api/claude.js` when `CLAUDE_API_KEY` is set (tool calls drive the dashboard); otherwise an on-device assistant answers from the same data.
 
 Pages: Home · Grid (City, Stress, Map) · Insights (Analytics, Households, Household detail) · Community · Profile. Old URLs (`/city`, `/globe`, `/heatmap`, `/comparison`, `/efficiency`, `/detail?household=N`, `/leaderboard`, `/challenges`) redirect.
@@ -48,7 +51,9 @@ Copy `.env.example` to `.env.local`.
 **Vercel:** set `CLAUDE_API_KEY` in Project → Settings → Environment Variables, deploy, then run the smoke test against the preview:
 
 ```bash
-SMOKE_URL=https://<preview>.vercel.app A11Y_ALL=1 npx playwright test
+SMOKE_URL=https://<preview>.vercel.app npx playwright test
 ```
+
+`vercel.json` and `nginx.conf` set the same security headers, including a content security policy that allows only this site's own scripts, fonts and connections (plus secure WebSockets). A new third-party script, font or API must be added to both.
 
 **Docker / nginx:** `docker build -t gridpulse . && docker run -p 3000:3000 gridpulse`. The static image has no Claude proxy; nginx answers the health probe so the app uses its on-device assistant.

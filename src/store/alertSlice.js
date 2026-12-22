@@ -19,7 +19,7 @@ export const newId = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID ? gl
 
 /** Normalise any alert-like object (including ones persisted by older versions). */
 export function makeAlert(alert) {
-  const createdAt = alert.createdAt ?? new Date().toISOString()
+  const createdAt = Number.isFinite(Date.parse(alert.createdAt)) ? alert.createdAt : new Date().toISOString()
   return {
     id: alert.id != null ? String(alert.id) : newId('A'),
     key: alert.key ?? `${alert.hh ?? 'ALL'}:${alert.type ?? 'ANOMALY'}`,
@@ -130,7 +130,6 @@ export const createAlertSlice = (set, get) => ({
       const now = new Date().toISOString()
       return stamp(s, s.alerts.map((a) => (a.status === 'open' ? { ...a, status: 'acknowledged', acknowledgedBy: actor, acknowledgedAt: now } : a)))
     }),
-  getActiveAlertsCount: () => activeAlertCount(get().alerts),
 
   // Notifications — ids are UUIDs so they never collide with persisted ones after a reload.
   notifications: [],
@@ -146,5 +145,4 @@ export const createAlertSlice = (set, get) => ({
   clearNotifications: () => set({ notifications: [] }),
   markAllRead: () => set((s) => ({ notifications: s.notifications.map((n) => ({ ...n, read: true })) })),
   dismissNotif: (id) => set((s) => ({ notifications: s.notifications.filter((n) => n.id !== id) })),
-  getUnreadCount: () => get().notifications.filter((n) => !n.read).length,
 })

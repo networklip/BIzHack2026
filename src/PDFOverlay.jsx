@@ -2,7 +2,7 @@
  * PDF report trigger + progress dialog. Progress reflects real work (each step reports when
  * it finishes) rather than timed delays.
  */
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { CheckCircle2, Circle, Loader2, RotateCcw } from 'lucide-react'
 import { useGridStore } from './store'
 import { toast } from './hooks/useToast'
@@ -16,6 +16,8 @@ export function usePDFReport() {
   const [step, setStep] = useState(0)
   const [error, setError] = useState(null)
   const lastIdx = useRef(null)
+  const closeTimer = useRef(null)
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
 
   const reset = useCallback(() => { setGenerating(false); setProgress(0); setStep(0); setError(null) }, [])
 
@@ -31,7 +33,7 @@ export function usePDFReport() {
       await generatePDFReport(hhIdx, { scenarios: s.scenarios, brand: s.settings?.export?.brandingName }, (k) => { setStep(k); setProgress(Math.round(((k + 1) / PDF_STEPS.length) * 100)) })
       useGridStore.getState().recordReportGenerated()
       toast.success('PDF report downloaded')
-      setTimeout(reset, 600)
+      closeTimer.current = setTimeout(reset, 600)
     } catch (e) {
       setError(e?.message || 'Unknown error')
     }

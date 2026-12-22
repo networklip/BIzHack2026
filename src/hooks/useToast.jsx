@@ -3,7 +3,7 @@
  * `toast.success('Saved')`, or with an action: `toast.info('Alert resolved', { action: { label: 'Undo', onClick } })`.
  * Rendered once by <ToastContainer /> in the shell, in a polite live region.
  */
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from 'lucide-react'
 import { TOAST_DURATION } from '../constants'
 
@@ -29,15 +29,25 @@ const STYLE = {
 
 export function useToasts() {
   const [toasts, setToasts] = useState([])
-  const dismiss = useCallback((id) => setToasts((prev) => prev.filter((t) => t.id !== id)), [])
+  const timers = useRef(new Map())
+  const dismiss = useCallback((id) => {
+    clearTimeout(timers.current.get(id))
+    timers.current.delete(id)
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
   const add = useCallback((ev) => {
     setToasts((prev) => [...prev.slice(-3), ev])
     const dur = ev.duration || (ev.action ? 6000 : TOAST_DURATION[ev.type] || TOAST_DURATION.info)
-    setTimeout(() => dismiss(ev.id), dur)
+    timers.current.set(ev.id, setTimeout(() => dismiss(ev.id), dur))
   }, [dismiss])
   useEffect(() => {
     listeners.push(add)
-    return () => { listeners = listeners.filter((fn) => fn !== add) }
+    const pending = timers.current
+    return () => {
+      listeners = listeners.filter((fn) => fn !== add)
+      pending.forEach(clearTimeout)
+      pending.clear()
+    }
   }, [add])
   return { toasts, dismiss }
 }

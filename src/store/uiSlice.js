@@ -1,6 +1,9 @@
-import { pageToPath, pathToPage, normalizePage, householdPath } from './navigation'
+import { pageToPath, pathToPage, normalizePage, householdPath, PAGE_ROUTE_MAP } from './navigation'
 import { istHour as getIstHour } from '../sim/clock'
 import { HOUSEHOLDS } from '../data/households'
+import { SCENARIO_TYPES } from '../sim/scenarios'
+import { budgetStatus, monthKey } from '../sim/budget'
+import { msToT, dayOf } from '../sim/clock'
 
 export const DEFAULT_FILTERS = { zone: 'all', type: 'all', hour: getIstHour(), city: 'all' }
 
@@ -10,18 +13,21 @@ export const DEFAULT_SETTINGS = {
   autoRotateCity: true,
   profile: { name: 'Grid Administrator' },
   notifications: { enabled: true, critical: true, warnings: true, info: true, sound: false },
-  ai: { verbosity: 'concise', languageMode: 'technical', proactiveAlerts: true, showPoweredBy: true },
-  visual: { bloomIntensity: 1.5, particleSpeed: 1.0, scanlines: false, reducedMotion: false },
+  ai: { verbosity: 'concise', languageMode: 'technical', showPoweredBy: true },
+  visual: { bloomIntensity: 1.5, reducedMotion: false },
   export: { format: 'csv', dateRange: 30, includeAnomalies: true, brandingName: 'GridPulse' },
 }
 
+/** Pages the app can open on. */
+export const START_PAGES = Object.keys(PAGE_ROUTE_MAP).filter((k) => k !== 'styleguide')
+
 export function mergeSettings(settings) {
   const source = settings && typeof settings === 'object' ? settings : {}
-  const { layout: _legacyLayout, ...rest } = source
+  const page = normalizePage(source.defaultPage)
   return {
-    ...DEFAULT_SETTINGS,
-    ...rest,
-    defaultPage: normalizePage(rest.defaultPage || DEFAULT_SETTINGS.defaultPage),
+    defaultPage: START_PAGES.includes(page) ? page : DEFAULT_SETTINGS.defaultPage,
+    defaultZone: ['all', 'North', 'South', 'East', 'West'].includes(source.defaultZone) ? source.defaultZone : 'all',
+    autoRotateCity: source.autoRotateCity !== false,
     profile: { ...DEFAULT_SETTINGS.profile, ...(source.profile || {}) },
     notifications: { ...DEFAULT_SETTINGS.notifications, ...(source.notifications || {}) },
     ai: { ...DEFAULT_SETTINGS.ai, ...(source.ai || {}) },
@@ -48,7 +54,7 @@ export const createUISlice = (set, get) => ({
   myHousehold: 'HH-06',
   setMyHousehold: (id) => { if (validId(id)) set({ myHousehold: id }) },
   selectedHousehold: null,
-  setSelectedHousehold: (idx) => set({ selectedHousehold: idx }),
+  setSelectedHousehold: (idx) => set((s) => (s.selectedHousehold === idx ? s : { selectedHousehold: idx })),
   openHousehold: (idxOrId, options = {}) => {
     const id = typeof idxOrId === 'number' ? HOUSEHOLDS[idxOrId]?.id : idxOrId
     if (!validId(id)) return
@@ -90,8 +96,6 @@ export const createUISlice = (set, get) => ({
   setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
   notifDrawerOpen: false,
   setNotifDrawerOpen: (v) => set({ notifDrawerOpen: v }),
-  scenarioMenuOpen: false,
-  setScenarioMenuOpen: (v) => set({ scenarioMenuOpen: v }),
 
   // First run: no blocking modal — Home shows a dismissible tour card instead.
   onboardingSeen: false,
@@ -111,6 +115,35 @@ export const createUISlice = (set, get) => ({
       obj[parts[parts.length - 1]] = value
       return { settings }
     }),
+
+  // Savings plans, per household
+  plan: EMPTY_PLAN,
+  /** Set a monthly bill target in whole rupees, or clear it with null. */
+  setBudget: (id, budget) => set((s) => {
+    const { [id]: _old, ...budgets } = s.plan.budgets
+    const { [id]: _warned, ...warned } = s.plan.warned
+    // Already heading over when it is set: the page says so, so a notification would add nothing.
+    const T = msToT(Date.now())
+    if (budget !== null && isBudget(budget) && validId(id) && budgetStatus(HOUSEHOLDS.findIndex((h) => h.id === id), T, s.scenarios, budget).state !== 'ok') warned[id] = monthKey(dayOf(T))
+    return { plan: normalizePlan({ ...s.plan, warned, budgets: budget === null ? budgets : { ...budgets, [id]: budget } }) }
+  }),
+  /** Notify, once a month per household, when a projected bill moves above its target. */
+  checkBudgets: (nowMs = Date.now()) => {
+    const T = msToT(nowMs)
+    const month = monthKey(dayOf(T))
+    for (const [id, target] of Object.entries(get().plan.budgets)) {
+      if (get().plan.warned[id] === month) continue
+      const status = budgetStatus(HOUSEHOLDS.findIndex((h) => h.id === id), T, get().scenarios, target)
+      if (status.state === 'ok') continue
+      set((s) => ({ plan: { ...s.plan, warned: { ...s.plan.warned, [id]: month } } }))
+      get().addNotification({ type: 'BUDGET', severity: 'warning', hh: id, message: `${id} is heading for ₹${status.projected.toLocaleString('en-IN')} this month, above its ₹${target.toLocaleString('en-IN')} target` })
+    }
+  },
+  togglePlanAction: (householdId, recId) => set((s) => {
+    const key = `${householdId}:${recId}`
+    const { [key]: had, ...rest } = s.plan.actions
+    return { plan: { ...s.plan, actions: had ? rest : { ...rest, [key]: new Date().toISOString() } } }
+  }),
 
   // Gamification: joining records when, so progress and history are real state.
   joinedChallenges: {},
@@ -137,28 +170,41 @@ export const createUISlice = (set, get) => ({
     const t = String(target)
     const s = get()
     if (action === 'navigate') {
-      s.setPage(t)
-      return `Opened ${t}`
+      const page = normalizePage(t)
+      if (!START_PAGES.includes(page)) return null
+      s.setPage(page)
+      return `Opened ${page}`
     }
     if (action === 'filter') {
       if (t === 'reset') { s.resetFilters(); return 'Filters reset' }
       const [k, v] = t.split(':')
-      if (k === 'hour') { s.setTimelineMode('replay'); s.setTimelineHour(v); return `Replaying ${String(v).padStart(2, '0')}:00` }
+      if (k === 'hour') {
+        const h = Number(v)
+        if (!Number.isInteger(h) || h < 0 || h > 23) return null
+        s.setTimelineMode('replay'); s.setTimelineHour(h)
+        return `Replaying ${String(h).padStart(2, '0')}:00`
+      }
       if (k === 'zone' || k === 'type') {
         const normalized = !v || v.toLowerCase() === 'all' ? 'all' : v.charAt(0).toUpperCase() + v.slice(1).toLowerCase()
+        const allowed = k === 'zone' ? ['all', 'North', 'South', 'East', 'West'] : ['all', 'Residential', 'Commercial', 'Industrial']
+        if (!allowed.includes(normalized)) return null
         s.setFilter(k, normalized)
         return `Filtered ${k}: ${normalized}`
       }
       if (k === 'live') { s.setTimelineMode('live'); return 'Back to live' }
     }
-    if (action === 'open_panel' || action === 'open_household') {
+    if (action === 'open_household') {
       const raw = t.replace(/^household:/, '')
       const id = /^HH-\d{2}$/i.test(raw) ? raw.toUpperCase() : `HH-${String(parseInt(raw, 10)).padStart(2, '0')}`
+      if (!validId(id)) return null
       s.openHousehold(id)
       return `Opened ${id}`
     }
     if (action === 'export') { const n = s.exportData(t === 'json' ? 'json' : undefined); return `Exported ${n} alerts` }
-    if (action === 'scenario') { s.triggerScenario(t); return `Triggered ${t}` }
+    if (action === 'scenario') {
+      const started = s.triggerScenario(t)
+      return started ? `Triggered ${SCENARIO_TYPES[t].label}` : null
+    }
     return null
   },
 })
@@ -167,4 +213,22 @@ export const createUISlice = (set, get) => ({
 export function normalizeJoined(value) {
   if (Array.isArray(value)) return Object.fromEntries(value.map((id) => [id, new Date().toISOString()]))
   return value && typeof value === 'object' ? value : {}
+}
+
+export const EMPTY_PLAN = { budgets: {}, actions: {}, warned: {} }
+
+export const isBudget = (b) => Number.isInteger(b) && b >= 100 && b <= 1e7
+
+/**
+ * Savings plans: a monthly bill target per household, the recommendations committed to, and the
+ * month each target was last warned about.
+ */
+export function normalizePlan(value) {
+  const v = value && typeof value === 'object' ? value : {}
+  const entries = (o) => Object.entries(o && typeof o === 'object' ? o : {})
+  return {
+    budgets: Object.fromEntries(entries(v.budgets).filter(([id, b]) => validId(id) && isBudget(b))),
+    actions: Object.fromEntries(entries(v.actions).filter(([k, d]) => /^HH-\d{2}:[\w-]+$/.test(k) && Number.isFinite(Date.parse(d)))),
+    warned: Object.fromEntries(entries(v.warned).filter(([id, m]) => validId(id) && /^\d{4}-\d{2}$/.test(m))),
+  }
 }

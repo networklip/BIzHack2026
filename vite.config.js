@@ -1,10 +1,12 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { defineConfig, loadEnv, splitVendorChunkPlugin } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 const require = createRequire(import.meta.url)
 const THREE_VENDOR_PACKAGES = ['three', '@react-three/fiber', '@react-three/drei', '@react-three/postprocessing', 'postprocessing']
+// Loaded by every route, and changes far less often than app code, so it caches separately.
+const APP_VENDOR = /node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|zustand|use-sync-external-store|lucide-react)\//
 const EMPTY_MODULE = fileURLToPath(new URL('./src/stubs/empty-module.js', import.meta.url))
 
 /**
@@ -38,11 +40,12 @@ export default defineConfig(({ mode }) => {
   const proxy = env.VITE_API_URL ? { '/api': { target: env.VITE_API_URL, changeOrigin: true } } : undefined
 
   return {
-    plugins: [react(), splitVendorChunkPlugin(), ...(env.VITE_API_URL ? [] : [devApi(env)])],
+    plugins: [react(), ...(env.VITE_API_URL ? [] : [devApi(env)])],
     resolve: {
       alias: { html2canvas: EMPTY_MODULE, dompurify: EMPTY_MODULE, canvg: EMPTY_MODULE },
     },
-    server: { host: '0.0.0.0', port: 3000, proxy },
+    // Local only: the dev server can hold CLAUDE_API_KEY. Use `npm run dev -- --host` to share it.
+    server: { port: 3000, proxy },
     preview: { port: 4173 },
     build: {
       chunkSizeWarningLimit: 1100,
@@ -54,6 +57,7 @@ export default defineConfig(({ mode }) => {
             // making every route download three-vendor. Keep it in its own tiny chunk.
             if (id.includes('vite/preload-helper') || id.includes('commonjsHelpers')) return 'runtime'
             if (THREE_VENDOR_PACKAGES.some(pkg => id.includes(`node_modules/${pkg}/`))) return 'three-vendor'
+            if (APP_VENDOR.test(id)) return 'vendor'
           },
         },
       },
@@ -61,7 +65,7 @@ export default defineConfig(({ mode }) => {
     optimizeDeps: { include: ['three', '@react-three/fiber', '@react-three/drei'] },
     test: {
       environment: 'node',
-      include: ['src/**/*.test.js', 'api/**/*.test.js'],
+      include: ['tests/unit/**/*.test.js'],
     },
   }
 })

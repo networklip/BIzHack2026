@@ -4,7 +4,7 @@
  * assistant, URL ⇄ store sync, legacy redirects and global shortcuts. Pages are lazy-loaded,
  * so first paint ships without chart.js or three.js.
  */
-import { useEffect, useRef, lazy, Suspense } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from 'react-router-dom'
 import { useGridStore } from './store'
 import { useLiveData } from './hooks/useLiveData'
@@ -12,6 +12,8 @@ import { useAdaptiveQuality } from './hooks/useAdaptiveQuality'
 import { useViewport } from './hooks/useViewport'
 import { pathToPage, LEGACY_REDIRECTS, householdPath, householdFromPath } from './store/navigation'
 import { HOUSEHOLDS } from './data/households'
+import { CITIES } from './store/persisted'
+import PageNotFound from './pages/PageNotFound'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastContainer } from './hooks/useToast'
 import { Skeleton } from './components/ui'
@@ -37,6 +39,7 @@ const PageStyleguide = import.meta.env.DEV ? lazy(() => import('./PageStyleguide
 
 const ZONES = new Set(['all', 'North', 'South', 'East', 'West'])
 const TYPES = new Set(['all', 'Residential', 'Commercial', 'Industrial'])
+const CITY_NAMES = new Set(['all', ...CITIES])
 const CITY_PAGES = new Set(['city', 'map'])
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color'])
 const SHORTCUT_PAGES = { ...Object.fromEntries(NAV_ITEMS.map((i) => [i.key, i.page])), '=': 'profile' }
@@ -71,10 +74,10 @@ function useUrlStateSync() {
     if (zone && ZONES.has(zone) && zone !== s.filters.zone) s.setFilter('zone', zone)
     const typeNorm = type && type.charAt(0).toUpperCase() + type.slice(1).toLowerCase()
     if (typeNorm && TYPES.has(typeNorm) && typeNorm !== s.filters.type) s.setFilter('type', typeNorm)
-    if (city && city !== s.filters.city) s.setFilter('city', city)
+    if (city && CITY_NAMES.has(city) && city !== s.filters.city) s.setFilter('city', city)
     if (p.get('mode') === 'replay' && s.timelineMode !== 'replay') s.setTimelineMode('replay')
     const hour = parseInt(p.get('hour'), 10)
-    if (p.get('mode') === 'replay' && Number.isFinite(hour) && hour !== s.filters.hour) s.setTimelineHour(hour)
+    if (p.get('mode') === 'replay' && hour >= 0 && hour <= 23 && hour !== s.filters.hour) s.setTimelineHour(hour)
   }, [location.search]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -132,12 +135,17 @@ function Shell({ children }) {
   const settings = useGridStore((s) => s.settings)
   const chatOpen = useGridStore((s) => s.chatOpen)
   const quality = useAdaptiveQuality()
+  const [chatLoaded, setChatLoaded] = useState(chatOpen)
+  if (chatOpen && !chatLoaded) setChatLoaded(true) // fetch the assistant the first time it opens
   const { width } = useViewport()
   const page = pathToPage(location.pathname)
   const mainRef = useRef(null)
   const phone = width < 720
-  const railCompact = width < 1280
-  const docked = width >= 1024
+  // Wide screens dock the assistant beside the page; narrower ones open it as a sheet, so
+  // it never squeezes a page below the width its layout expects.
+  const docked = width >= 1440
+  const chatW = chatOpen && docked ? 380 : 0
+  const railCompact = width < 1280 || (chatW > 0 && width < 1600)
   const reduceMotion = normalizeVisualSettings(settings).reducedMotion || quality.reducedMotion
 
   useEffect(() => { useGridStore.getState().setNavigate(navigate) }, [navigate])
@@ -154,13 +162,14 @@ function Shell({ children }) {
   useGlobalShortcuts()
 
   const railW = phone ? 0 : railCompact ? 64 : 208
+  const stripCompact = width - railW - chatW < 980
   return (
     <div className={reduceMotion ? 'gp-reduced-motion' : undefined}>
       <a href="#main-content" className="gp-skip-link" onClick={(e) => { e.preventDefault(); mainRef.current?.focus() }}>Skip to content</a>
       <div aria-hidden="true" className="fixed inset-0 pointer-events-none" style={{ backgroundImage: 'linear-gradient(rgb(var(--gp-cyan-rgb) / 0.035) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--gp-cyan-rgb) / 0.035) 1px, transparent 1px)', backgroundSize: '40px 40px' }} />
       {phone ? <BottomNav /> : <Rail compact={railCompact} />}
-      <div className="relative min-h-screen flex flex-col" style={{ paddingLeft: railW, paddingRight: chatOpen && docked ? 'var(--gp-chat-w)' : 0, paddingBottom: phone ? 72 : 0 }}>
-        <StatusStrip phone={phone} />
+      <div className="relative min-h-screen flex flex-col" style={{ paddingLeft: railW, paddingRight: chatW, paddingBottom: phone ? 72 : 0 }}>
+        <StatusStrip phone={phone} compact={stripCompact} />
         <AttentionBanner />
         <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 outline-none p-3 sm:p-4 lg:p-6 min-w-0">
           <ErrorBoundary key={page} label={PAGE_META[page]?.title || page}>
@@ -169,7 +178,7 @@ function Shell({ children }) {
         </main>
       </div>
       <ErrorBoundary label="Assistant" fallback={null}>
-        <Suspense fallback={null}><ChatPanel docked={docked} /></Suspense>
+        <Suspense fallback={null}>{chatLoaded && <ChatPanel docked={docked} />}</Suspense>
       </ErrorBoundary>
       <GuidedTour phone={phone} />
       <ToastContainer />
@@ -186,9 +195,9 @@ function HouseholdRoute() {
   const valid = HOUSEHOLDS.some((h) => h.id === String(id).toUpperCase())
   const idx = HOUSEHOLDS.findIndex((h) => h.id === String(id).toUpperCase())
   useEffect(() => { if (valid) useGridStore.getState().setSelectedHousehold(idx) }, [valid, idx])
-  if (!valid) return <Navigate to={householdPath(useGridStore.getState().myHousehold)} replace />
+  if (!valid) return <PageNotFound household={id} />
   if (id !== id.toUpperCase()) return <Navigate to={householdPath(id.toUpperCase())} replace />
-  return <PageHousehold key={idx} />
+  return <PageHousehold key={idx} idx={idx} />
 }
 
 /** Old URLs keep working: merge their query with the new location's. */
@@ -227,7 +236,7 @@ export default function App() {
           {PageStyleguide && <Route path="/styleguide" element={<PageStyleguide />} />}
           <Route path="/detail" element={<DetailRedirect />} />
           {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => <Route key={from} path={from} element={<LegacyRedirect to={to} />} />)}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<PageNotFound />} />
         </Routes>
       </Shell>
     </BrowserRouter>

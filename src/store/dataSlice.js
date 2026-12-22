@@ -1,40 +1,28 @@
 import { mergeSettings } from './uiSlice'
 import { alertTime } from './alertSlice'
-
-import { DEFAULT_KPIS } from '../utils/normalize'
-import { makeScenario } from '../sim/scenarios'
-import { msToT } from '../sim/clock'
+import { DEFAULT_KPIS, toFiniteNumber } from '../utils/normalize'
+import { makeScenario, isActive, SCENARIO_TYPES } from '../sim/scenarios'
+import { msToT, splitT } from '../sim/clock'
+import { FLEET } from '../sim/fleet'
+import { householdExpected } from '../ai/models'
 import { READINGS_KEPT } from '../sim/engine'
+import { toCsv, downloadBlob } from '../utils/csv'
 
-export function mergeKpis(kpis) {
-  const source = kpis && typeof kpis === 'object' ? kpis : {}
-  return {
-    ...DEFAULT_KPIS,
-    ...source,
-  }
-}
-
-function csvCell(value) {
-  const s = value === null || value === undefined ? '' : String(value)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
-function downloadBlob(content, type, filename) {
-  const blob = new Blob([content], { type })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** Check a socket frame and give it the fields pages read. Null when it can't be used. */
+export function normalizeFrame(frame, nowMs = Date.now()) {
+  const id = Number(frame?.household_id)
+  const kw = toFiniteNumber(frame?.kw ?? frame?.kwh, NaN)
+  if (!Number.isInteger(id) || id < 1 || id > FLEET.length || !(kw >= 0)) return null
+  const parsed = Date.parse(frame.timestamp)
+  const t = Number.isFinite(parsed) ? parsed : nowMs
+  const { day, hour } = splitT(msToT(t))
+  const flagged = Boolean(frame.is_anomaly)
+  return { household_id: id, t, kw, kwh: kw, expected: toFiniteNumber(frame.expected, householdExpected(id - 1, day)[hour]), z: toFiniteNumber(frame.z), r: 0, flagged, is_anomaly: flagged, timestamp: new Date(t).toISOString() }
 }
 
 export const createDataSlice = (set, get) => ({
   // KPIs
   kpis: DEFAULT_KPIS,
-  setKpis: (kpis) => set({ kpis }),
 
   // Live data feed. dataSource is 'simulated' (the on-device engine) or 'live' (an opt-in
   // backend socket) — the UI labels these honestly. Readings are keyed by household number.
@@ -42,7 +30,6 @@ export const createDataSlice = (set, get) => ({
   gridPulse: null,
   clockMs: Date.now(),
   dataSource: 'connecting',
-  lastWsUpdate: null,
 
   /** Apply one engine tick: clock, per-meter readings and the fleet snapshot, in one update. */
   applyTick: (out, { replaceReadings = true } = {}) =>
@@ -60,24 +47,32 @@ export const createDataSlice = (set, get) => ({
       return {
         clockMs: out.clockMs,
         liveReadings,
-        gridPulse: { ...p, total_kwh_now: p.consumedToday, grid_stress_pct: Math.min(100, p.stress), active_anomalies: s.alerts.filter((a) => a.status !== 'resolved' && a.type !== 'GRID').length },
+        gridPulse: p,
         kpis: { ...s.kpis, total_kwh: Math.round(p.consumedToday * 10) / 10, grid_stress: Math.round(Math.min(100, p.stress) * 10) / 10 },
       }
     }),
 
-  addLiveReading: (reading) =>
+  /** A frame from the opt-in backend socket, checked and given the same shape as engine readings. */
+  addLiveReading: (frame) => {
+    const reading = normalizeFrame(frame)
+    if (!reading) return
     set((s) => {
       const hid = reading.household_id
-      const prev = s.liveReadings[hid] || []
-      return { liveReadings: { ...s.liveReadings, [hid]: [...prev.slice(-(READINGS_KEPT - 1)), reading] }, lastWsUpdate: reading.timestamp }
-    }),
+      return { liveReadings: { ...s.liveReadings, [hid]: [...(s.liveReadings[hid] || []).slice(-(READINGS_KEPT - 1)), reading] } }
+    })
+  },
 
   setDataSource: (source) => set({ dataSource: source }),
 
   // Demo scenarios (persisted for 36 h so totals that included one don't drop after a reload).
   scenarios: [],
+  /** Start a scenario. One of each type runs at a time; returns null for an unknown type. */
   triggerScenario: (type) => {
-    const s = makeScenario(type, msToT(Date.now()))
+    if (!Object.hasOwn(SCENARIO_TYPES, type)) return null
+    const nowT = msToT(Date.now())
+    const running = get().scenarios.find((x) => x.type === type && isActive(x, nowT))
+    if (running) return running
+    const s = makeScenario(type, nowT)
     set((st) => ({ scenarios: [...st.scenarios.filter((x) => x.endT > s.startT - 36), s] }))
     return s
   },
@@ -86,11 +81,6 @@ export const createDataSlice = (set, get) => ({
       const nowT = msToT(Date.now())
       return { scenarios: st.scenarios.map((x) => (x.id === id && x.endT > nowT ? { ...x, endT: nowT } : x)) }
     }),
-
-  // Challenge Events
-  challengeEvents: [],
-  addChallengeEvent: (ev) =>
-    set((s) => ({ challengeEvents: [ev, ...s.challengeEvents.slice(0, 19)] })),
 
   // Export — honours the Profile → Data & Export settings. Returns the number of rows written.
   exportData: (formatOverride) => {
@@ -120,8 +110,8 @@ export const createDataSlice = (set, get) => ({
       const lines = rows.map((a) => [
         a.id, a.type, a.hh, a.severity, a.status, a.message, alertTime(a), a.createdAt,
         a.acknowledgedBy, a.acknowledgedAt, a.resolvedBy, a.resolvedAt,
-      ].map(csvCell).join(','))
-      downloadBlob([header.join(','), ...lines].join('\n'), 'text/csv', `${base}.csv`)
+      ])
+      downloadBlob(toCsv(header, lines), 'text/csv', `${base}.csv`)
     }
     return rows.length
   },

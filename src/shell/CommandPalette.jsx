@@ -110,14 +110,14 @@ export function CommandPalette() {
                   onMouseEnter={() => setActive(i)}
                   onClick={() => run(c)}
                   onKeyDown={(e) => { if (e.key === 'Enter') run(c) }}
-                  className={`flex items-center gap-3 mx-2 px-3 min-h-[44px] rounded cursor-pointer ${i === active ? 'bg-cyan/12 text-ink shadow-[inset_2px_0_0_rgb(var(--gp-cyan-rgb))]' : 'text-muted'}`}
+                  className={`flex items-center gap-3 mx-2 px-3 min-h-[44px] rounded cursor-pointer ${i === active ? 'bg-cyan/15 text-ink' : 'text-muted'}`}
                 >
                   <Icon size={16} aria-hidden="true" className="text-cyan flex-shrink-0" />
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm text-ink truncate">{c.label}</span>
                     {c.hint && <span className="block gp-caption truncate">{c.hint}</span>}
                   </span>
-                  {c.key && <kbd className="text-xs text-dim font-display">{c.key}</kbd>}
+                  {c.key && <kbd className="text-xs text-dim">{c.key}</kbd>}
                 </div>
               </li>
             )

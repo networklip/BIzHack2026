@@ -10,7 +10,15 @@ import { DEFERRABLE_LOADS, planApplianceRun, formatHourWindow } from '../sim/sch
 
 const fleetPeakShare = HH.reduce((s, _h, i) => s + peakShare(i), 0) / HH.length
 
+const cache = new Map()
+
+/** Depends only on the household's fixed profile, so each list is built once. */
 export function recommendationsFor(i) {
+  if (!cache.has(i)) cache.set(i, build(i))
+  return cache.get(i)
+}
+
+function build(i) {
   const hh = HH[i]
   const recs = []
 
@@ -24,7 +32,7 @@ export function recommendationsFor(i) {
   plans.sort((a, b) => b.plan.monthlySaving - a.plan.monthlySaving)
   if (plans[0]) {
     const { load, plan } = plans[0]
-    recs.push({ id: `shift-${load.key}`, kind: 'shift', title: `Run the ${load.name.toLowerCase()} at ${formatHourWindow(plan.best.start, load.hours)}`, detail: `Instead of ${formatHourWindow(load.habitualStart, load.hours)}: clear of the 17–22 h surcharge${plan.stressRelief > 0 ? `, ${plan.stressRelief} pts less grid stress` : ''}.`, saving: plan.monthlySaving, tab: 'bill' })
+    recs.push({ id: `shift-${load.key}`, kind: 'shift', title: `Run ${/^[A-Z]{2}/.test(load.name) ? load.name : `the ${load.name.toLowerCase()}`} at ${formatHourWindow(plan.best.start, load.hours)}`, detail: `Instead of ${formatHourWindow(load.habitualStart, load.hours)}: clear of the 17–22 h surcharge${plan.stressRelief > 0 ? `, ${plan.stressRelief} pts less grid stress` : ''}.`, saving: plan.monthlySaving, tab: 'bill' })
   }
 
   const share = peakShare(i)

@@ -4,7 +4,7 @@
  * meters turn critical red. The render loop stops when the canvas is off screen or the tab
  * is hidden, and auto-rotate is off under reduced motion.
  */
-import { useRef, useMemo, useState } from 'react'
+import { useEffect, useRef, useMemo, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { OrbitControls, Html } from '@react-three/drei'
 import { EffectComposer, Bloom } from '@react-three/postprocessing'
@@ -22,6 +22,8 @@ function Building({ b, isSelected, onSelect, maxKw }) {
   const [hovered, setHovered] = useState(false)
   const target = Math.max(0.08, (b.kw / maxKw) * MAX_HEIGHT)
   const color = useMemo(() => new THREE.Color(b.flagged ? TOKENS.critical : typeColor(b.type)), [b.flagged, b.type])
+
+  useEffect(() => () => { document.body.style.cursor = '' }, [])
 
   useFrame((_, delta) => {
     currentH.current += (target - currentH.current) * Math.min(1, delta * 4)
@@ -42,7 +44,7 @@ function Building({ b, isSelected, onSelect, maxKw }) {
         ref={bodyRef}
         onClick={(e) => { e.stopPropagation(); onSelect() }}
         onPointerOver={(e) => { e.stopPropagation(); setHovered(true); document.body.style.cursor = 'pointer' }}
-        onPointerOut={() => { setHovered(false); document.body.style.cursor = 'auto' }}
+        onPointerOut={() => { setHovered(false); document.body.style.cursor = '' }}
       >
         <boxGeometry args={[0.8, 1, 0.8]} />
         <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.8} roughness={0.25} metalness={0.7} transparent opacity={0.9} />

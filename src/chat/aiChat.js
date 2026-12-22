@@ -10,8 +10,6 @@
 import { probeAIBackend, isAIBackendAvailable } from '../utils/aiClient'
 import { localAnswer } from './localAssistant'
 
-export const CHAT_TOOLS = ['navigate', 'set_filter', 'replay_hour', 'open_household', 'export_alerts', 'trigger_scenario']
-
 /** Parse an SSE byte stream into { event, data } objects. */
 export async function* readSSE(body) {
   const reader = body.getReader()
@@ -49,14 +47,13 @@ async function streamFromServer({ messages, context, prefs, signal, onText, onAc
     const err = await res.json().catch(() => ({}))
     throw new Error(err.error || `AI request failed (${res.status})`)
   }
-  let gotText = false
   for await (const { event, data } of readSSE(res.body)) {
-    if (event === 'text') { gotText = true; onText(data.delta) }
+    if (event === 'text') onText(data.delta)
     else if (event === 'action') onAction(data)
+    else if (event === 'done') return 'claude'
     else if (event === 'error') throw new Error(data.error || 'AI error')
   }
-  if (!gotText) onText('')
-  return 'claude'
+  throw new Error('The connection closed before the answer finished')
 }
 
 async function streamLocal({ text, context, prefs, signal, onText, onAction }) {
@@ -77,11 +74,19 @@ export async function streamChat({ text, history, context, prefs, signal, onText
   if (isAIBackendAvailable()) {
     const turns = history.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content).slice(-10).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }))
     while (turns.length && turns[0].role !== 'user') turns.shift()
+    let started = false
+    const mark = (fn) => (v) => { started = true; fn(v) }
     try {
-      return await streamFromServer({ messages: [...turns, { role: 'user', content: text }], context, prefs, signal, onText, onAction })
+      return await streamFromServer({ messages: [...turns, { role: 'user', content: text }], context, prefs, signal, onText: mark(onText), onAction: mark(onAction) })
     } catch (err) {
       if (signal?.aborted) throw err
-      // Fall through to the on-device answer rather than leaving the user with an error.
+      // Part of an answer is already on screen, and its actions have run: say it was cut off
+      // instead of answering again on-device, which would repeat both.
+      if (started) {
+        onText('\n\n_The connection dropped before this answer finished. Ask again to retry._')
+        return 'claude'
+      }
+      // Nothing shown yet: answer on-device rather than leaving the user with an error.
     }
   }
   return streamLocal({ text, context, prefs, signal, onText, onAction })

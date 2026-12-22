@@ -79,7 +79,7 @@ export function Panel({ as: Tag = 'section', padded = true, tone, className, chi
   )
 }
 
-/** Panel heading: ticked uppercase title (h2 by default) with an optional action slot. */
+/** Panel heading: ticked title (h2 by default) with an optional action slot. */
 export function PanelHeader({ title, as: Tag = 'h2', action, description, className, id }) {
   return (
     <div className={cx('mb-3', className)}>
@@ -93,14 +93,13 @@ export function PanelHeader({ title, as: Tag = 'h2', action, description, classN
 }
 
 /** Every page opens with this: a real h1, a one-line description and an actions slot. */
-export function PageHeader({ title, description, eyebrow, actions, children }) {
+export function PageHeader({ title, description, meta, actions }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-3 mb-4">
-      <div className="min-w-0">
-        {eyebrow && <div className="gp-label text-teal mb-1">{eyebrow}</div>}
+      <div className="min-w-0 flex-1 basis-[320px]">
         <h1 className="gp-h1">{title}</h1>
-        {description && <p className="gp-body mt-1 max-w-[72ch]">{description}</p>}
-        {children}
+        {meta && <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-sm text-muted">{meta}</div>}
+        {description && <p className="gp-body mt-1 max-w-[88ch] text-pretty">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -109,7 +108,12 @@ export function PageHeader({ title, description, eyebrow, actions, children }) {
 
 // ─── Readouts ──────────────────────────────────────────────────────────────────
 
-/** Live numeric readout. Flashes a status-coloured glow when `live` and the value changes. */
+const STATUS_TONES = new Set(['good', 'warn', 'high', 'critical', 'gold'])
+
+/**
+ * Numeric readout. The figure takes the tone's colour only when the tone is a status, so a
+ * coloured number always means something. The border flashes when `live` and the value changes.
+ */
 export function Stat({ label, value, unit, tone = 'cyan', live = false, hint, icon: Icon, className, children }) {
   const prev = useRef(value)
   const [flash, setFlash] = useState(false)
@@ -127,7 +131,7 @@ export function Stat({ label, value, unit, tone = 'cyan', live = false, hint, ic
         {Icon && <Icon size={14} aria-hidden="true" className="text-tone" />}
         <span>{label}</span>
       </div>
-      <div className="gp-stat-value text-tone glow-tone">{value}</div>
+      <div className={cx('gp-stat-value', STATUS_TONES.has(tone) ? 'text-tone' : 'text-ink')}>{value}</div>
       {unit && <div className="gp-caption mt-1">{unit}</div>}
       {children}
     </div>

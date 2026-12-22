@@ -128,7 +128,7 @@ export async function generatePDFReport(hhIdx, { scenarios = [], brand = 'GridPu
   page()
   y = heading('Detected anomalies, last 14 days', 18)
   ink(C.muted); doc.setFontSize(8); doc.setFont('helvetica', 'normal')
-  doc.text('Hourly detector: robust z-score against the same hour in the previous week.', M, y); y += 6
+  doc.text('Hourly detector: robust z-score against the same hour on recent days of the same kind.', M, y); y += 6
   if (!report.anomalies.length) { ink(C.good); doc.setFontSize(10); doc.text('No anomalous hours in the last two weeks.', M, y); y += 8 }
   report.anomalies.slice(0, 10).forEach((a) => {
     ink(C.text); doc.setFontSize(10)

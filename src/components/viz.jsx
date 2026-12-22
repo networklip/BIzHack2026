@@ -75,7 +75,7 @@ export function StressGauge({ value, size = 260 }) {
         const pt = polar(130, 130, 122, start + (p / 100) * range)
         return <text key={p} x={pt.x} y={pt.y + 4} textAnchor="middle" className="fill-dim" style={{ fontSize: 12 }}>{p}</text>
       })}
-      <line x1="130" y1="130" x2={tip.x} y2={tip.y} strokeWidth="3" strokeLinecap="round" className={`tone-${band.tone}`} stroke="rgb(var(--c))" style={{ transition: 'all 0.6s ease' }} />
+      <line x1="130" y1="130" x2={tip.x} y2={tip.y} strokeWidth="3" strokeLinecap="round" className={`tone-${band.tone}`} stroke="rgb(var(--c))" style={{ transition: 'x2 0.6s ease, y2 0.6s ease' }} />
       <circle cx="130" cy="130" r="7" className={`tone-${band.tone}`} fill="rgb(var(--c))" />
     </svg>
   )
@@ -93,7 +93,7 @@ export function Skyline({ meters, height = 120, onSelect, selected, interactive 
         const bar = (
           <span
             aria-hidden="true"
-            className={cx('block w-full rounded-t-sm transition-all duration-700 bg-tone-soft border border-tone border-b-0', `tone-${m.tone}`, m.flagged && 'tone-critical shadow-[0_0_12px_rgb(var(--gp-critical-rgb)/0.6)]', selected === m.id && 'ring-1 ring-ink')}
+            className={cx('block w-full rounded-t-sm bg-tone-soft border border-tone border-b-0', `tone-${m.tone}`, m.flagged && 'tone-critical', selected === m.id && 'ring-1 ring-ink')}
             style={{ height: `${Math.max(6, (m.kw / max) * 100)}%` }}
           />
         )

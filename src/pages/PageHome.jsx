@@ -3,7 +3,7 @@
  * top recommendations). Right: the live fleet and a skyline of every meter. Below: the five
  * AI models, each showing a value computed now.
  */
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { PlayCircle, X, TrendingUp, TrendingDown, Siren, Users, Zap, IndianRupee, LineChart, ArrowRight, Lightbulb, Trophy, Gauge } from 'lucide-react'
 import { useGridStore } from '../store'
@@ -13,11 +13,12 @@ import { HOUSEHOLDS as HH } from '../data/households'
 import { actualsUpTo, consumedToday, billSoFar, billProjected, stressAt, drawAt, dailyKwh } from '../sim/selectors'
 import { rateAt } from '../sim/fleet'
 import { stressBand, efficiencyBand, typeTone } from '../sim/status'
-import { formatHourLabel, splitT } from '../sim/clock'
+import { formatHourLabel, minuteT, splitT } from '../sim/clock'
 import { isOpen } from '../store/alertSlice'
 import { weeklyStats } from '../sim/community'
 import { householdExpected, forecastToday, peakForecast, clusterOf, clustering, streamDetectorScores, billEstimatorScores } from '../ai/models'
 import { recommendationsFor } from '../ai/recommendations'
+import { TargetSummary } from './household/PlanTab'
 import { PageHeader, Panel, PanelHeader, Stat, Button, IconButton, Badge, cx } from '../components/ui'
 import { DayCurve, Skyline } from '../components/viz'
 
@@ -40,7 +41,7 @@ function TourCard() {
   )
 }
 
-function MyHome({ i, T, scenarios }) {
+const MyHome = memo(function MyHome({ i, T, scenarios }) {
   const hh = HH[i]
   const { day, hour, frac } = splitT(T)
   const usual = householdExpected(i, day)
@@ -59,9 +60,8 @@ function MyHome({ i, T, scenarios }) {
     <Panel className="h-full">
       <PanelHeader title="My home" action={<Link to={`/household/${hh.id}`} className="gp-btn gp-btn-sm gp-btn-ghost">Open <ArrowRight size={14} aria-hidden="true" /></Link>} />
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-3">
-        <span className="gp-num text-cyan">{hh.id}</span>
         <span className="text-md text-ink font-semibold">{hh.name}</span>
-        <span className="gp-caption">{hh.type} · {hh.city} · {hh.tariff} tariff · change in the profile menu</span>
+        <span className="gp-caption">{hh.id} · {hh.type} · {hh.city} · {hh.tariff} tariff</span>
       </div>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Stat label="Used today" value={`${used.toFixed(0)} kWh`} unit={<span className={delta > 5 ? 'text-warn' : delta < -5 ? 'text-good' : ''}>{Math.abs(delta).toFixed(0)}% {delta >= 0 ? 'above' : 'below'} usual so far</span>} tone={delta > 5 ? 'warn' : 'cyan'} live />
@@ -69,13 +69,14 @@ function MyHome({ i, T, scenarios }) {
         <Stat label="Efficiency rank" value={`#${rank} of ${HH.length}`} unit={`score ${hh.effScore} · ${eff.label.toLowerCase()}`} tone={eff.tone} icon={Trophy} />
         <Stat label="This week" value={`${change >= 0 ? '+' : ''}${change.toFixed(1)}%`} unit={`${Math.abs(weekly[i].kwhSaved).toFixed(0)} kWh ${weekly[i].kwhSaved >= 0 ? 'saved' : 'more'} vs last week`} tone={change <= 0 ? 'good' : 'warn'} icon={change <= 0 ? TrendingDown : TrendingUp} />
       </div>
+      <TargetSummary idx={i} T={T} scenarios={scenarios} />
       <div className="mt-4">
-        <div className="flex justify-between gp-caption mb-1"><span>Today (solid) vs your usual day (dashed) · amber = 17–22 h peak</span><span>{formatHourLabel(hour)}</span></div>
+        <div className="flex justify-between gap-3 gp-caption mb-1"><span>Today (solid) vs your usual day (dashed) · amber = 17–22 h peak</span><span>{formatHourLabel(hour)}</span></div>
         <DayCurve today={todayHourly} usual={usual} nowHour={hour + frac} label={`Today's hourly use against the usual day; ${used.toFixed(0)} kWh so far`} />
         <div className="flex justify-between gp-caption mt-1"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
       </div>
       <div className="mt-4">
-        <div className="gp-label mb-2 flex items-center gap-2"><Lightbulb size={14} aria-hidden="true" className="text-teal" />Recommended for {hh.id}</div>
+        <h3 className="text-sm font-semibold text-ink mb-2 flex items-center gap-2"><Lightbulb size={14} aria-hidden="true" className="text-teal" />Recommended for {hh.id}</h3>
         <ul className="grid gap-2">
           {recs.map((r) => (
             <li key={r.id}>
@@ -92,7 +93,7 @@ function MyHome({ i, T, scenarios }) {
       </div>
     </Panel>
   )
-}
+})
 
 function FleetNow({ T, isLive, scenarios }) {
   const { width } = useViewport()
@@ -128,7 +129,7 @@ function FleetNow({ T, isLive, scenarios }) {
   )
 }
 
-function ModelReadouts({ i, T, scenarios }) {
+const ModelReadouts = memo(function ModelReadouts({ i, T, scenarios }) {
   const { day, hour } = splitT(T)
   const alerts = useGridStore((s) => s.alerts)
   const f = forecastToday(T, scenarios)
@@ -145,8 +146,8 @@ function ModelReadouts({ i, T, scenarios }) {
     { key: 'forecast', icon: LineChart, label: 'Forecast', value: `${nextVal.toFixed(0)} kWh`, unit: `fleet at ${formatHourLabel(next)} · backtest MAPE ${f.mape.toFixed(1)}%`, tone: 'cyan', to: '/insights/analytics' },
     { key: 'anomaly', icon: Siren, label: 'Anomalies', value: anomalies, unit: `open flags · detector F1 ${stream.f1.toFixed(2)}`, tone: anomalies ? 'critical' : 'good', to: '/grid/stress?alerts=open' },
     { key: 'cluster', icon: Users, label: 'Your cluster', value: mine.name, unit: `k-means k=5 · silhouette ${cl.silhouette.toFixed(2)}`, tone: 'violet', to: '/insights/analytics#clusters', small: true },
-    { key: 'peak', icon: Zap, label: 'Peak', value: formatHourLabel(peak.peakHour), unit: toPeak > 0 ? `fleet peak in ${toPeak} h · ${peak.peakKwh.toFixed(0)} kWh` : toPeak === 0 ? 'fleet is at its peak hour now' : `today’s peak has passed (${peak.peakKwh.toFixed(0)} kWh)`, tone: 'warn', to: '/grid/stress' },
-    { key: 'bill', icon: IndianRupee, label: 'Bill estimate', value: rupees(billProjected(i, T, scenarios)), unit: `${HH[i].id} this month · weekly MAE ₹${Math.round(billS.maeRupees)}`, tone: 'good', to: `/household/${HH[i].id}?tab=bill` },
+    { key: 'peak', icon: Zap, label: 'Peak', value: formatHourLabel(peak.peakHour), unit: toPeak > 0 ? `fleet peak in ${toPeak} h · ${peak.peakKwh.toFixed(0)} kWh` : toPeak === 0 ? 'fleet is at its peak hour now' : `today’s peak has passed (${peak.peakKwh.toFixed(0)} kWh)`, tone: 'cyan', to: '/grid/stress' },
+    { key: 'bill', icon: IndianRupee, label: 'Bill estimate', value: rupees(billProjected(i, T, scenarios)), unit: `${HH[i].id} this month · weekly MAE ₹${Math.round(billS.maeRupees)}`, tone: 'cyan', to: `/household/${HH[i].id}?tab=bill` },
   ]
   return (
     <section aria-labelledby="models-h" className="mt-4">
@@ -156,14 +157,14 @@ function ModelReadouts({ i, T, scenarios }) {
       </div>
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         {cards.map((c) => (
-          <Link key={c.key} to={c.to} className="gp-card-btn" aria-label={`${c.label}: ${c.value}, ${c.unit}`}>
+          <Link key={c.key} to={c.to} className="gp-card-btn last:col-span-2 xl:last:col-span-1" aria-label={`${c.label}: ${c.value}, ${c.unit}`}>
             <Stat label={c.label} value={<span className={c.small ? 'text-base' : undefined}>{c.value}</span>} unit={c.unit} tone={c.tone} icon={c.icon} />
           </Link>
         ))}
       </div>
     </section>
   )
-}
+})
 
 export default function PageHome() {
   const { T, isLive, label } = useViewTime()
@@ -172,13 +173,13 @@ export default function PageHome() {
   const greeting = (() => { const h = splitT(T).hour; return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening' })()
   return (
     <div>
-      <PageHeader eyebrow="AI grid intelligence · 15 smart meters · India" title="Home" description={`${greeting}. Your household and the grid ${isLive ? 'right now' : `at ${label}`}. All data is simulated on this device.`} />
+      <PageHeader title="Home" description={`${greeting}. Your household and the grid ${isLive ? 'right now' : `at ${label}`}. All data is simulated on this device.`} />
       <TourCard />
       <div className="grid lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7"><MyHome i={i} T={T} scenarios={scenarios} /></div>
+        <div className="lg:col-span-7"><MyHome i={i} T={minuteT(T)} scenarios={scenarios} /></div>
         <div className="lg:col-span-5"><FleetNow T={T} isLive={isLive} scenarios={scenarios} /></div>
       </div>
-      <ModelReadouts i={i} T={T} scenarios={scenarios} />
+      <ModelReadouts i={i} T={minuteT(T)} scenarios={scenarios} />
     </div>
   )
 }

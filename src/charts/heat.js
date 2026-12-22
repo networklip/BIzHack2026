@@ -1,11 +1,11 @@
 /**
- * The heat scale shared by the 2D heatmap grid and the 3D terrain: deep surface → cyan →
- * amber → critical red, interpolated from the token colours.
+ * The heat scale shared by the 2D heatmap grid and the 3D terrain: one blue hue from the
+ * panel surface up to near-white, so a brighter cell always means more kWh and never reads as an alarm.
  */
 import { TOKENS } from '../theme/tokens'
 
 const hex = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16))
-const STOPS = [[0, hex(TOKENS.surfaceRaised)], [0.35, hex(TOKENS.cyan)], [0.7, hex(TOKENS.warn)], [1, hex(TOKENS.critical)]]
+const STOPS = [[0, hex(TOKENS.surfaceRaised)], [0.35, hex('#0f5f86')], [0.7, hex('#22a9d8')], [1, hex('#c6f1ff')]]
 
 export function heatRgb(t) {
   const x = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0))
@@ -21,6 +21,3 @@ export function heatRgb(t) {
 }
 
 export const heatCss = (t) => `rgb(${heatRgb(t).join(',')})`
-
-/** Text colour that stays readable on a heat cell. */
-export const heatText = (t) => (t > 0.3 && t < 0.85 ? TOKENS.void : TOKENS.text)

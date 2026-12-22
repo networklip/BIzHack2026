@@ -7,34 +7,80 @@
  * Flagged readings are kept out of the window, so a sustained fault stays flagged instead of
  * becoming the new normal, and the flag clears only after `clearTicks` normal readings.
  *
- * Hourly (history): each observed hour is compared with the mean of the same hour over the
- * previous week; residuals are scored with a robust (median/MAD) z-score.
+ * `expected` steps at every hour, and the residual level steps a little with it. The caller
+ * passes a `context` (the hour index); when it changes, the detector takes a few readings to
+ * see how far the level moved. Up to `maxDrift` it is ordinary drift and the baseline moves
+ * with it; beyond that it is a fault that began on the hour. In the simulated fleet ordinary
+ * hourly steps stay under 0.43 and faults start at 0.76 (|ln| of the level ratio).
+ *
+ * Hourly (history): each observed hour is compared with the median of the same hour on
+ * earlier days of the same type; residuals are scored with a robust (median/MAD) z-score.
  */
 import { mean, std } from './forecast'
 
-export function createStreamDetector({ window = 30, zThreshold = 3.5, minRel = 0.2, confirmTicks = 2, clearTicks = 3, minSigma = 0.02 } = {}) {
-  const buf = []
+const median3 = ([a, b, c]) => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+const logDist = (a, b) => Math.abs(Math.log(Math.max(a, 1e-3) / Math.max(b, 1e-3)))
+
+export function createStreamDetector({ window = 30, zThreshold = 3.5, minRel = 0.2, confirmTicks = 2, clearTicks = 3, minSigma = 0.02, maxDrift = 0.55 } = {}) {
+  let buf = []
   let flagged = false
   let calm = 0
   let streak = 0
+  let faultLevel = 1 // reading / expected while flagged
+  let context
+  let settling = null // first readings after a context change
+
+  const rebase = (factor) => { buf = buf.map((r) => (1 + r) * factor - 1) }
+
+  /** Decide what a new hour's level means. Returns the event it causes, if any. */
+  function settle(levels) {
+    const level = median3(levels)
+    const normal = buf.length ? 1 + mean(buf) : 1
+    calm = 0
+    streak = 0
+    if (!buf.length) buf = levels.map((l) => (l / level) * (logDist(level, 1) < maxDrift ? level : 1) - 1)
+    if (!flagged) {
+      if (logDist(level, normal) >= maxDrift) { flagged = true; faultLevel = level; return 'raised' }
+      rebase(level / (1 + mean(buf)))
+      return null
+    }
+    if (logDist(level, normal) < logDist(level, faultLevel)) {
+      flagged = false
+      rebase(level / normal)
+      return 'cleared'
+    }
+    // Still faulty: carry the ordinary drift over to the normal level too.
+    if (logDist(level, faultLevel) < maxDrift) rebase(level / faultLevel)
+    faultLevel = level
+    return null
+  }
+
   return {
     get flagged() { return flagged },
     /**
-     * Feed one reading. Returns { r, z, flagged, event: 'raised' | 'cleared' | null }.
+     * Feed one reading. Returns { r, z, flagged, event: 'raised' | 'cleared' | null, baseline }.
      * A flag needs `confirmTicks` anomalous readings in a row, so a single telemetry glitch
      * doesn't raise an alert.
      */
-    push(value, expected) {
+    push(value, expected, ctx) {
       const r = expected > 1e-6 ? value / expected - 1 : 0
+      if (ctx !== context) { context = ctx; settling = [] }
+      let event = null
+      if (settling) {
+        settling.push(1 + r)
+        if (settling.length === 3) { event = settle(settling); settling = null }
+        const base = buf.length ? mean(buf) : 0
+        return { r, z: flagged ? (r - base) / Math.max(minSigma, std(buf)) : 0, flagged, event, baseline: base }
+      }
       const m = buf.length ? mean(buf) : 0
       const s = Math.max(minSigma, buf.length > 2 ? std(buf) : minSigma)
       const z = (r - m) / s
       const anomalous = buf.length >= 8 && Math.abs(z) > zThreshold && Math.abs(r - m) >= minRel
-      let event = null
       if (anomalous) {
         calm = 0
         streak++
-        if (!flagged && streak >= confirmTicks) { flagged = true; event = 'raised' }
+        if (!flagged && streak >= confirmTicks) { flagged = true; faultLevel = 1 + r; event = 'raised' }
+        else if (flagged) faultLevel += (1 + r - faultLevel) * 0.2
       } else {
         streak = 0
         buf.push(r)
@@ -45,6 +91,12 @@ export function createStreamDetector({ window = 30, zThreshold = 3.5, minRel = 0
       return { r, z, flagged, event, baseline: m }
     },
   }
+}
+
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
 }
 
 /** Robust z-scores (median / 1.4826·MAD). */
@@ -74,8 +126,7 @@ export function scoreHourly(series, { lookbackDays = 7, zThreshold = 4, minRel =
     }
     if (past.length < 2) past = Array.from({ length: lookbackDays }, (_, d) => series[t - (d + 1) * 24])
     // Median, so a fault in one of the reference days doesn't distort the baseline.
-    const sorted = [...past].sort((a, b) => a - b)
-    const expected = past.length % 2 ? sorted[(past.length - 1) / 2] : (sorted[past.length / 2 - 1] + sorted[past.length / 2]) / 2
+    const expected = median(past)
     rows.push({ index: t, value: series[t], expected, ratio: expected > 1e-6 ? series[t] / expected - 1 : 0 })
   }
   const z = robustZ(rows.map((r) => r.ratio))

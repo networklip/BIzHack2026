@@ -40,7 +40,7 @@ function runTick() {
       if (a.status !== 'resolved' && a.source === 'detector' && !out.active.has(a.key) && ['ANOMALY', 'OUTAGE', 'GRID'].includes(a.type)) s.clearCondition(a.key, 'auto')
     }
   }
-  if (++pruneCounter % 30 === 0) s.pruneAlerts()
+  if (pruneCounter++ % 30 === 0) { s.pruneAlerts(); s.checkBudgets() }
 }
 
 function start() {

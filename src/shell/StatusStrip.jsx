@@ -32,7 +32,7 @@ function useDismiss(open, close, refs) {
 function Popover({ open, children, align = 'left', label, popRef, className }) {
   if (!open) return null
   return (
-    <div ref={popRef} role="dialog" aria-label={label} className={cx('absolute top-full mt-2 z-50 gp-panel gp-panel-pad bg-raised shadow-[0_0_30px_rgb(var(--gp-cyan-rgb)/0.15)]', align === 'right' ? 'right-0' : 'left-0', className)}>
+    <div ref={popRef} role="dialog" aria-label={label} className={cx('absolute top-full mt-2 z-50 gp-panel gp-panel-pad bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.5)]', align === 'right' ? 'right-0' : 'left-0', className)}>
       {children}
     </div>
   )
@@ -64,7 +64,7 @@ export function ClockControl({ compact }) {
       >
         {isLive ? <Radio size={16} aria-hidden="true" className="text-good" /> : <History size={16} aria-hidden="true" className="text-cyan" />}
         <span className={isLive ? 'text-good' : 'text-cyan'}>{isLive ? 'Live' : 'Replay'}</span>
-        {!compact && <span className="gp-num text-ink tracking-normal">{isLive ? formatClock(nowT) : label}</span>}
+        {!compact && <span className="gp-num text-ink">{isLive ? formatClock(nowT) : label}</span>}
       </button>
       <Popover open={open} popRef={pop} label="Timeline" className="w-[min(360px,calc(100vw-24px))]">
         <div className="flex items-center justify-between gap-2 mb-3">
@@ -161,19 +161,24 @@ function ProfileMenu() {
   )
 }
 
-export function StatusStrip({ phone }) {
+const SEARCH_KEYS = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+
+/** `compact` drops the wordy labels when the strip is narrow; `phone` also drops what the bottom bar has. */
+export function StatusStrip({ phone, compact }) {
   const chatOpen = useGridStore((s) => s.chatOpen)
   const unread = useGridStore((s) => s.notifications.filter((n) => !n.read).length)
   const s = useGridStore.getState
   return (
-    <header className="sticky top-0 z-30 h-11 flex items-center gap-1 sm:gap-2 px-2 sm:px-4 border-b border-line bg-void/90 backdrop-blur" aria-label="Status">
+    <header className="sticky top-0 z-30 h-11 flex items-center gap-1 sm:gap-2 px-2 sm:px-4 border-b border-line bg-void" aria-label="Status">
       {!phone && <DataSourceBadge />}
-      <StressReadout compact={phone} />
-      <AlertsReadout compact={phone} />
+      <StressReadout compact={compact} />
+      <AlertsReadout compact={compact} />
       <ClockControl compact={phone} />
       <div className="flex-1" />
-      <EventMenu compact={phone} />
-      {!phone && <Button variant="ghost" size="sm" icon={Search} onClick={() => s().setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K">Search <kbd className="text-dim tracking-normal">⌘K</kbd></Button>}
+      <EventMenu compact={compact} />
+      {!phone && (compact
+        ? <IconButton icon={Search} label="Search" onClick={() => s().setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K" />
+        : <Button variant="ghost" size="sm" icon={Search} onClick={() => s().setCommandPaletteOpen(true)} aria-keyshortcuts="Control+K">Search <kbd className="text-xs text-dim">{SEARCH_KEYS}</kbd></Button>)}
       <IconButton icon={MessageSquare} label={chatOpen ? 'Close the AI assistant' : 'Open the AI assistant'} aria-expanded={chatOpen} tone={chatOpen ? 'cyan' : 'teal'} variant={chatOpen ? 'primary' : 'ghost'} onClick={() => s().setChatOpen(!chatOpen)} />
       {!phone && <IconButton icon={Bell} label={`Notifications${unread ? ` (${unread} unread)` : ''}`} badge={unread} onClick={() => s().setNotifDrawerOpen(true)} />}
       <ProfileMenu />
@@ -203,7 +208,7 @@ function EventMenu({ compact }) {
         ? <IconButton ref={btn} icon={CloudLightning} label={`Trigger a demo event${running.length ? ` (${running.length} running)` : ''}`} tone="warn" variant={running.length ? 'primary' : 'ghost'} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)} />
         : <Button ref={btn} size="sm" tone="warn" variant={running.length ? 'primary' : 'ghost'} icon={CloudLightning} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}>{running.length ? `${running.length} event${running.length > 1 ? 's' : ''} running` : 'Trigger event'}</Button>}
       <Popover open={open} popRef={pop} label="Demo events" align="right" className="w-[min(340px,calc(100vw-24px))]">
-        <div className="gp-label mb-1">Demo events</div>
+        <h2 className="gp-h2 mb-1">Demo events</h2>
         <p className="gp-caption mb-3">Perturbs the simulation for a few minutes. Watch the detector raise alerts, then resolve them when the event ends.</p>
         <ul className="grid gap-2">
           {Object.entries(SCENARIO_TYPES).map(([type, sc]) => {

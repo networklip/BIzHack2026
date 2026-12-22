@@ -4,7 +4,7 @@
  */
 import { useState } from 'react'
 import { Pencil, Check, Download, PlayCircle, RotateCcw, Trash2, House } from 'lucide-react'
-import { useGridStore } from '../store'
+import { useGridStore, eraseSavedState } from '../store'
 import { HOUSEHOLDS as HH } from '../data/households'
 import { NAV_ITEMS } from '../shell/nav'
 import { normalizeJoined } from '../store/uiSlice'
@@ -47,7 +47,7 @@ export default function PageProfile() {
       <div className="grid lg:grid-cols-[300px_minmax(0,1fr)] gap-4">
         <div className="grid gap-4 content-start lg:sticky lg:top-16 self-start">
           <Panel className="text-center">
-            <div aria-hidden="true" className="w-16 h-16 rounded-full mx-auto mb-3 grid place-items-center border-2 border-cyan bg-cyan/10 font-display text-lg text-cyan shadow-[0_0_20px_rgb(var(--gp-cyan-rgb)/0.3)]">{initials(editing ? draft : name)}</div>
+            <div aria-hidden="true" className="w-16 h-16 rounded-full mx-auto mb-3 grid place-items-center border-2 border-cyan bg-cyan/10 text-lg font-semibold text-cyan">{initials(editing ? draft : name)}</div>
             {editing ? (
               <input autoFocus aria-label="Display name" className="gp-input w-full text-center mb-2" value={draft} maxLength={40} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') commitName(); if (e.key === 'Escape') setEditing(false) }} />
             ) : <div className="text-md text-ink font-semibold break-words">{name}</div>}
@@ -58,7 +58,7 @@ export default function PageProfile() {
             <Button block variant="ghost" icon={editing ? Check : Pencil} onClick={editing ? commitName : () => { setDraft(name); setEditing(true) }}>{editing ? 'Save name' : 'Edit name'}</Button>
             <div className="grid grid-cols-2 gap-2 mt-3">
               {[['Alerts resolved', alerts.filter((a) => a.status === 'resolved').length], ['Reports', reports], ['Challenges', Object.keys(joined).length], ['Chat messages', chatHistory.length]].map(([l, v]) => (
-                <div key={l} className="rounded-md bg-void/40 p-2"><div className="gp-num text-cyan">{v}</div><div className="gp-caption">{l}</div></div>
+                <div key={l} className="rounded-md bg-void p-2"><div className="gp-num text-ink">{v}</div><div className="gp-caption">{l}</div></div>
               ))}
             </div>
           </Panel>
@@ -136,7 +136,7 @@ export default function PageProfile() {
       <Dialog open={confirm === 'chat'} onClose={() => setConfirm(null)} title="Clear chat history?" description="This removes every stored assistant message from this browser."
         footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" onClick={() => { st().clearChat(); setConfirm(null); toast.success('Chat cleared') }}>Clear chat</Button></>} />
       <Dialog open={confirm === 'reset'} onClose={() => setConfirm(null)} title="Reset the demo?" description="Settings, alerts, scenarios, chat history and challenge progress go back to defaults. The page reloads."
-        footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" onClick={() => { useGridStore.persist.clearStorage(); window.location.assign('/') }}>Reset everything</Button></>} />
+        footer={<><Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button><Button variant="danger" onClick={() => { eraseSavedState(); window.location.assign('/') }}>Reset everything</Button></>} />
     </div>
   )
 }
